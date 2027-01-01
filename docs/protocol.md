@@ -67,6 +67,7 @@ Every failure has a stable `code` in addition to the human-readable `error`: `{"
 | `asset_error` | A glTF/GLB file is missing, invalid or unsupported |
 | `gpu_unavailable` | No OpenGL 3.3 / GLES 3 context could be created |
 | `forbidden` | A path resolves outside the `--root` folder |
+| `encoder_failed` | ffmpeg rejected the video settings or stopped; the message has its output |
 | `unavailable` | The feature is not available on this platform or install |
 
 Any request may carry a `tag` (any JSON value), which is copied into its reply. Requests with fields their op does not accept are rejected. Blank lines are ignored.
@@ -118,3 +119,7 @@ Give an entity a `body` to make it a dynamic rigid body simulated by [Jolt Physi
 - **Rotation.** Any entity may have a `rotation` quaternion `[x, y, z, w]` about its base point. For simulated models, `yaw` is folded into `rotation`.
 - **Determinism.** The simulation is single-threaded and built with Jolt's cross-platform determinism: the same scene and the same requests give bit-identical results, and `step 60` twice equals `step 120`. Any `patch`, `place` or `restore` rebuilds the bodies from the scene, which clears contact caches.
 - **Integration.** 60 Hz semi-implicit Euler with continuous collision detection for bodies; there is no artificial air drag, so velocity after 1 s of free fall is exactly 9.81 m/s.
+
+## Video
+
+`record` renders the simulation to MP4, MKV, MOV, WebM or PNG frames at up to 8K and 240 fps. See [video.md](video.md).

@@ -1,5 +1,6 @@
 """Exercise the public agent protocol with no Python packages."""
 import json
+import shutil
 import os
 from pathlib import Path
 import struct
@@ -496,3 +497,60 @@ with tempfile.TemporaryDirectory() as tmp:
             proc.stdin.close()
             proc.wait(timeout=10)
         assert reply['code'] == 'invalid_field' and reply['error'].startswith('entities.x.' + path), reply
+
+    # Video: frames at exact times, interpolated between ticks, encoded by ffmpeg.
+    if '--gpu' in sys.argv:
+        video_dir = Path(tmp) / 'video'
+        video_dir.mkdir()
+        with subprocess.Popen([exe, 'serve', str(physics_scene)], cwd=video_dir, text=True,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+            frames = request('record', file='frames', frames=4, width=64, height=36)
+            assert frames['codec'] == 'png' and frames['tick'] == 8  # 4 frames at 30 fps
+            assert sorted(p.name for p in (video_dir / 'frames').iterdir()) == \
+                ['frame_%06d.png' % i for i in range(1, 5)]
+            for item in (dict(file='x.webm', seconds=1, codec='h264'), dict(file='x.mp4', seconds=1, width=65),
+                         dict(file='x.mp4'), dict(file='x.avi', seconds=1), dict(file='x.mp4', seconds=1, quality=99)):
+                assert raw(json.dumps(dict(op='record', **item)))['code'] == 'invalid_request', item
+            assert raw(json.dumps(dict(op='record', file='x.mp4', seconds=1, width=8192,
+                                       height=8192)))['code'] == 'limit'
+            if shutil.which('ffmpeg') and shutil.which('ffprobe'):
+                # A box crossing the view stays in frame and moves about 1 pixel per frame at 120 fps.
+                request('place', id='racer', entity={'kind': 'box', 'position': [-8, 1, 5], 'scale': 2,
+                                                     'velocity': [30, 0, 0], 'color': [1, 0, 0]})
+                clip = request('record', file='clip.mp4', seconds=0.5, width=96, height=54, fps=120)
+                assert clip['frames'] == 60 and clip['ticks'] == 30 and clip['codec'] == 'h264'
+                probe = json.loads(subprocess.run(
+                    ['ffprobe', '-v', 'error', '-count_frames', '-show_entries',
+                     'stream=codec_name,width,height,r_frame_rate,nb_read_frames', '-of', 'json',
+                     str(video_dir / 'clip.mp4')], capture_output=True, text=True).stdout)['streams'][0]
+                assert probe == {'codec_name': 'h264', 'width': 96, 'height': 54,
+                                 'r_frame_rate': '120/1', 'nb_read_frames': '60'}, probe
+                hashes = [line.split(',')[-1] for line in subprocess.run(
+                    ['ffmpeg', '-v', 'error', '-i', str(video_dir / 'clip.mp4'), '-f', 'framemd5', '-'],
+                    capture_output=True, text=True).stdout.splitlines() if not line.startswith('#')]
+                assert len(set(hashes)) == 60  # Interpolated, not repeated
+                webm = request('record', file='clip.webm', frames=3, width=64, height=36, quality='draft',
+                               supersample=2)
+                assert webm['codec'] == 'vp9' and (video_dir / 'clip.webm').stat().st_size > 0
+            else:
+                print('ffmpeg not found: video encoding tests skipped')
+            proc.stdin.close()
+            assert proc.wait(timeout=30) == 0
+        # Recording advances the world exactly like step, physics included.
+        def after(requests):
+            global proc
+            with subprocess.Popen([exe, 'serve', str(physics_scene)], cwd=video_dir, text=True,
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+                for op, fields in requests:
+                    request(op, **fields)
+                state = request('inspect')
+                proc.stdin.close()
+                proc.wait(timeout=30)
+                return state
+        assert after([('record', dict(file='same', frames=10, fps=24, width=32, height=18))]) == \
+            after([('step', dict(frames=25))])
+        missing = subprocess.run([exe, 'record', str(physics_scene), str(video_dir / 'none.mp4'), '0.1',
+                                  '64', '36'], capture_output=True, text=True,
+                                 env=dict(os.environ, RYLVO_FFMPEG='/nonexistent/ffmpeg'))
+        assert json.loads(missing.stdout)['code'] == 'unavailable', missing.stdout
+        assert not (video_dir / 'none.mp4').exists()

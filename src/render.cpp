@@ -253,7 +253,7 @@ int Renderer::Batch::draw(const World &world, float aspect, float focal, float f
     glDrawArrays(GL_TRIANGLES, first, count);
   return total / 3;
 }
-void Renderer::frame(const World &world, int w, int h) {
+void Renderer::frame(const World &world, int w, int h, float seconds, bool moved) {
   // Anchor the shadow map to the same grid from any camera path.
   Vec origin{4 * std::round(world.camera.x / 4), 0, 4 * std::round(world.camera.z / 4)};
   bool updateShadow = lastTick < 0 || origin.x != shadowEye.x || origin.z != shadowEye.z ||
@@ -274,10 +274,10 @@ void Renderer::frame(const World &world, int w, int h) {
     }
     scenery.upload(world, false);
   }
-  if (lastTick < 0 || (actors.vertices && lastTick != world.tick))
+  if (lastTick < 0 || (actors.vertices && (lastTick != world.tick || moved)))
     actors.upload(world, true);
   checkGL("upload");
-  updateShadow |= (actors.vertices > 0 || movingModels) && lastTick != world.tick;
+  updateShadow |= (actors.vertices > 0 || movingModels) && (lastTick != world.tick || moved);
   float aspect = float(w) / h;
   bool updateMirror = updateShadow || mirror.width != w / 2 || mirror.height != h / 2 ||
                       reflectedYaw != world.yaw || reflectedFov != world.fov ||
@@ -353,7 +353,7 @@ void Renderer::frame(const World &world, int w, int h) {
     glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
   glDepthFunc(GL_LEQUAL);
   glUseProgram(sky);
-  glUniform1f(glGetUniformLocation(sky, "time"), world.tick / 60.f);
+  glUniform1f(glGetUniformLocation(sky, "time"), seconds >= 0 ? seconds : world.tick / 60.f);
   glBindTexture(GL_TEXTURE_2D, mirror.texture);
   glBindVertexArray(scenery.vao);
   glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -389,6 +389,41 @@ std::string base64(const std::vector<unsigned char> &bytes) {
   return out;
 }
 } // namespace
+std::vector<unsigned char> encodePng(int w, int h, const unsigned char *rgba, bool bottomUp) {
+  stbi_flip_vertically_on_write(bottomUp);
+  std::vector<unsigned char> png;
+  stbi_write_png_to_func(
+      [](void *context, void *bytes, int size) {
+        auto out = static_cast<std::vector<unsigned char> *>(context);
+        out->insert(out->end(), static_cast<unsigned char *>(bytes),
+                    static_cast<unsigned char *>(bytes) + size);
+      },
+      &png, w, h, 4, rgba, w * 4);
+  stbi_flip_vertically_on_write(0);
+  if (png.empty())
+    throw std::runtime_error("PNG encoding failed");
+  return png;
+}
+void Renderer::still(const World &world, int w, int h, float seconds, bool moved,
+                     std::vector<unsigned char> &rgba) {
+  frame(world, w, h, seconds, moved);
+  rgba.resize(size_t(w) * size_t(h) * 4);
+  glBindFramebuffer(GL_FRAMEBUFFER, image.fbo);
+  glPixelStorei(GL_PACK_ALIGNMENT, 1);
+  glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+  if (glGetError() != GL_NO_ERROR)
+    throw std::runtime_error("readback failed");
+}
+int Renderer::maxSize() const {
+  GLint texture = 0, renderbuffer = 0, viewport[2] = {};
+  glGetIntegerv(GL_MAX_TEXTURE_SIZE, &texture);
+  glGetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &renderbuffer);
+  glGetIntegerv(GL_MAX_VIEWPORT_DIMS, viewport);
+  return std::min({texture, renderbuffer, viewport[0], viewport[1]});
+}
+const char *Renderer::gpu() const {
+  return reinterpret_cast<const char *>(glGetString(GL_RENDERER));
+}
 Json Renderer::capture(const World &world, int w, int h, const std::string &file, int repetitions,
                        bool sweep, bool encode) {
   bool still = !file.empty() || encode; // A still image, not a benchmark
@@ -433,17 +468,7 @@ Json Renderer::capture(const World &world, int w, int h, const std::string &file
     glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, data.data());
     if (glGetError() != GL_NO_ERROR)
       throw std::runtime_error("readback failed");
-    stbi_flip_vertically_on_write(1);
-    std::vector<unsigned char> png;
-    stbi_write_png_to_func(
-        [](void *context, void *bytes, int size) {
-          auto out = static_cast<std::vector<unsigned char> *>(context);
-          out->insert(out->end(), static_cast<unsigned char *>(bytes),
-                      static_cast<unsigned char *>(bytes) + size);
-        },
-        &png, w, h, 4, data.data(), w * 4);
-    if (png.empty())
-      throw std::runtime_error("PNG encoding failed");
+    auto png = encodePng(w, h, data.data(), true);
     if (!file.empty()) {
       replaceFile(file, [&](const std::filesystem::path &path) {
         std::ofstream out(path, std::ios::binary);

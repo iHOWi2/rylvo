@@ -56,15 +56,25 @@ class Renderer {
   int samples = 1;
   bool direct = false;
   int lastTick = -1;
-  void frame(const World &world, int w, int h);
+  // seconds drives animated shaders (negative: tick / 60); moved forces moving
+  // geometry and shadows to update between ticks.
+  void frame(const World &world, int w, int h, float seconds = -1, bool moved = false);
 
 public:
   explicit Renderer(bool visible = false);
   void invalidate() { lastTick = -1; }
   Json capture(const World &world, int w, int h, const std::string &file, int repetitions,
                bool sweep, bool encode = false);
+  // Renders one video frame and reads it back as RGBA rows, bottom row first.
+  void still(const World &world, int w, int h, float seconds, bool moved,
+             std::vector<unsigned char> &rgba);
+  // Largest frame edge the GPU can render to.
+  int maxSize() const;
+  const char *gpu() const;
 #ifndef __ANDROID__
   void play(World &world);
 #endif
 };
+// PNG bytes of RGBA rows; bottomUp flips them.
+std::vector<unsigned char> encodePng(int w, int h, const unsigned char *rgba, bool bottomUp);
 } // namespace rylvo

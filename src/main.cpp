@@ -3,6 +3,11 @@
 #include "query.hpp"
 #include "physics.hpp"
 #include "schema.hpp"
+#include "video.hpp"
+#include <chrono>
+#include <fstream>
+#include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <iostream>
 #include <memory>
@@ -71,6 +76,9 @@ const std::map<std::string, std::vector<std::string>> &operations() {
       {"step", {"frames"}},
       {"save", {"file"}},
       {"render", {"file", "width", "height", "inline", "objects"}},
+      {"record",
+       {"file", "width", "height", "fps", "seconds", "frames", "codec", "quality", "bit_depth",
+        "supersample"}},
       {"raycast", {"origin", "direction", "range", "water", "ignore"}},
       {"pick", {"x", "y", "width", "height"}},
       {"project", {"points", "width", "height"}},
@@ -114,6 +122,10 @@ Json version() {
             {"max_dimension", 4096},
             {"max_pixels", 8388608},
             {"world_extent", 10000},
+            {"video_max_pixels", 35389440},
+            {"video_max_dimension", 8192},
+            {"video_max_fps", 240},
+            {"video_max_frames", 432000},
             {"tick_rate", 60}}}};
 }
 [[noreturn]] void invalid(const std::string &message) { throw Error("invalid_request", message); }
@@ -205,6 +217,146 @@ struct Session {
     spatial.sync(world);
     return spatial.look(world, w, h, columns, rows);
   }
+  // Entities between two consecutive ticks, for frames that fall between them.
+  static World between(const World &from, const World &to, float t) {
+    World shown = to;
+    for (auto &[id, e] : shown.entities) {
+      auto before = from.entities.find(id);
+      if (before == from.entities.end())
+        continue;
+      const auto &a = before->second;
+      e.position = a.position + (e.position - a.position) * t;
+      auto q = a.rotation, r = e.rotation;
+      float dot = q.x * r.x + q.y * r.y + q.z * r.z + q.w * r.w, sign = dot < 0 ? -1.f : 1.f;
+      Quat mix{q.x + (sign * r.x - q.x) * t, q.y + (sign * r.y - q.y) * t,
+               q.z + (sign * r.z - q.z) * t, q.w + (sign * r.w - q.w) * t};
+      float length = std::sqrt(mix.x * mix.x + mix.y * mix.y + mix.z * mix.z + mix.w * mix.w);
+      if (length > 0)
+        e.rotation = {mix.x / length, mix.y / length, mix.z / length, mix.w / length};
+    }
+    return shown;
+  }
+  Renderer &gpu() {
+    if (!renderer) {
+      try {
+        renderer = std::make_unique<Renderer>();
+      } catch (const std::exception &error) {
+        throw Error("gpu_unavailable", error.what());
+      }
+    }
+    return *renderer;
+  }
+  Json record(const Json &cmd) {
+    auto file = text(cmd, "file");
+    confine(file);
+    int w = integer(cmd.value("width", Json(1280)), 16, 8192, "width");
+    int h = integer(cmd.value("height", Json(720)), 16, 8192, "height");
+    if (static_cast<long long>(w) * h > 35389440)
+      throw Error("limit", "video frames are limited to 35389440 pixels (8192x4320)");
+    double fps = real(cmd, "fps", 30, 1, 240);
+    if (cmd.contains("frames") == cmd.contains("seconds"))
+      invalid("give either seconds or frames");
+    long long frames = cmd.contains("frames")
+                           ? integer(cmd["frames"], 1, 432000, "frames")
+                           : std::llround(double(real(cmd, "seconds", 0, .001f, 3600)) * fps);
+    frames = std::max(frames, 1LL);
+    if (frames > 432000)
+      throw Error("limit", "at most 432000 frames per recording");
+    int factor = integer(cmd.value("supersample", Json(1)), 1, 4, "supersample");
+    auto format = videoFormat(cmd, file, w, h);
+    int rw = w * factor, rh = h * factor;
+    if (static_cast<long long>(rw) * rh > 67108864)
+      throw Error("limit", "width x height x supersample^2 is limited to 67108864 pixels");
+    auto &r = gpu();
+    if (std::max(rw, rh) > r.maxSize())
+      throw Error("limit", "this GPU renders at most " + std::to_string(r.maxSize()) +
+                               " pixels per side; lower the size or supersample");
+    long long ticks = std::llround(frames * 60.0 / fps);
+    if (world.tick > 100000000 - ticks)
+      throw Error("limit", "tick limit exceeded (at most 100000000)");
+    std::unique_ptr<Encoder> encoder;
+    if (format.codec == "png")
+      fs::create_directories(file);
+    else
+      encoder = std::make_unique<Encoder>(file, w, h, fps, format);
+    auto started = std::chrono::steady_clock::now(), reported = started;
+    int start = world.tick;
+    long long done = 0;
+    World previous = world;
+    auto contacts = Json::array();
+    size_t contactsTotal = 0;
+    auto advance = [&] {
+      previous = world;
+      if (world.dynamic()) {
+        auto events = physics.step(world, 1);
+        contactsTotal += events["contacts_total"].get<size_t>();
+        for (auto &c : events["contacts"])
+          if (contacts.size() < 256)
+            contacts.push_back(c);
+      } else
+        world.step(1);
+      done++;
+    };
+    std::vector<unsigned char> rendered, scaled;
+    size_t bytes = 0;
+    for (long long k = 0; k < frames; k++) {
+      double target = k * 60.0 / fps; // Ticks after the start
+      while (done < (long long)std::ceil(target - 1e-9))
+        advance();
+      double t = target - double(done - 1);
+      World shown = done == 0 || t >= 1 - 1e-9 ? world : between(previous, world, float(t));
+      r.still(shown, rw, rh, float((start + target) / 60.0), true, rendered);
+      const auto *frame = &rendered;
+      if (factor > 1) {
+        downsample(rendered, rw, rh, factor, scaled);
+        frame = &scaled;
+      }
+      if (encoder)
+        encoder->write(*frame);
+      else {
+        char name[32];
+        std::snprintf(name, sizeof(name), "frame_%06lld.png", k + 1);
+        auto png = encodePng(w, h, frame->data(), true);
+        bytes += png.size();
+        replaceFile(fs::path(file) / name, [&](const fs::path &path) {
+          std::ofstream out(path, std::ios::binary);
+          out.write(reinterpret_cast<const char *>(png.data()), std::streamsize(png.size()));
+          out.close();
+          return bool(out);
+        });
+      }
+      auto now = std::chrono::steady_clock::now();
+      if (now - reported > std::chrono::seconds(2)) {
+        std::fprintf(stderr, "rylvo: recorded %lld/%lld frames\n", k + 1, frames);
+        reported = now;
+      }
+    }
+    while (done < ticks)
+      advance();
+    if (encoder) {
+      encoder->finish();
+      bytes = size_t(fs::file_size(file));
+    }
+    double ms =
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started)
+            .count();
+    Json result = format.describe();
+    result.update({{"file", file},
+                   {"frames", frames},
+                   {"fps", fps},
+                   {"seconds", frames / fps},
+                   {"width", w},
+                   {"height", h},
+                   {"supersample", factor},
+                   {"bytes", bytes},
+                   {"gpu", r.gpu()},
+                   {"render_fps", frames / std::max(ms / 1000, 1e-9)},
+                   {"tick", world.tick},
+                   {"ticks", ticks}});
+    if (world.dynamic())
+      result.update({{"contacts", contacts}, {"contacts_total", contactsTotal}});
+    return result;
+  }
   void changed() {
     physics.invalidate();
     if (renderer)
@@ -216,6 +368,8 @@ struct Session {
     auto op = cmd.at("op").get<std::string>();
     if (op == "version")
       return version();
+    if (op == "record")
+      return record(cmd);
     if (op == "schema")
       return schema();
     if (op == "raycast") {
@@ -475,6 +629,15 @@ Json command(const std::string &op, int argc, char **argv) {
               .generic_string();
       entity["yaw"] = yaw;
     }
+  } else if (op == "record" && (argc == 5 || argc == 7 || argc == 8)) {
+    cmd["file"] = argv[3];
+    cmd["seconds"] = number(argv[4]);
+    if (argc >= 7) {
+      cmd["width"] = number(argv[5]);
+      cmd["height"] = number(argv[6]);
+    }
+    if (argc == 8)
+      cmd["fps"] = number(argv[7]);
   } else if (op == "inspect" && argc == 4)
     cmd["id"] = argv[3];
   else if (op == "inspect" && argc == 3)
@@ -509,6 +672,7 @@ const char *usage =
     "    step ticks out.json\n"
     "    place id kind-or-file x y z scale yaw out.json\n"
     "    render out.png [width height]\n"
+    "    record out.mp4 seconds [width height [fps]]   video via ffmpeg\n"
     "    bench frames [width height]\n"
     "    serve                  JSON lines on stdin, one reply per request\n"
     "  --root DIR (any scene command): read and write files only inside DIR\n"
@@ -582,8 +746,8 @@ int main(int argc, char **argv) try {
       invalid("usage: rylvo assets list | inspect | search | fetch | convert; see rylvo --help");
     return 0;
   }
-  static const std::vector<std::string> commands = {"inspect", "patch", "step",  "place",
-                                                    "render",  "bench", "serve", "play"};
+  static const std::vector<std::string> commands = {"inspect", "patch", "step",  "place", "render",
+                                                    "record",  "bench", "serve", "play"};
   if (std::find(commands.begin(), commands.end(), op) == commands.end())
     throw Error("unknown_op", "unknown command '" + op + "'; see rylvo --help");
   if (argc < 3)
