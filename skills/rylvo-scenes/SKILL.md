@@ -33,8 +33,16 @@ Kinds: `boat`, `box`, `island`, `pine`, `rock`, `tower`, `woodland`, `model` (gl
 {"op": "patch", "data": {"entities": {"crate": {"position": [4, 0, -2]}, "old": null}}}
 ```
 
+## Editing safely
+- `undo` / `redo` (`steps`) revert or re-apply changes; `history` lists them. Every patch, place, step, record, batch, duplicate, remove, rename, restore and reload is one step; failed requests never change the world.
+- `batch` runs several requests as one all-or-nothing change: `{"op": "batch", "requests": [...]}`. Add `"dry_run": true` to preview the resulting changes (a JSON Patch list) without applying them.
+- `diff` shows what changed since a checkpoint or the previous step.
+- `duplicate` (with `offset`), `remove` and `rename` (updates look_at, follow and tracks) save hand-written patches.
+- Entities take `tags` (filter with `query {"tag": ...}`) and free `meta` JSON for game state or notes.
+- `rylvo serve scene.json --journal log.jsonl` records a session; `rylvo replay scene.json log.jsonl` re-runs it and reports any difference.
+
 ## Errors are instructions
-Every failure has a `code` and a message starting with the field path, for example `invalid_field: entities.crate.scale: expected number in [0.01, 100]`. Fix exactly that field and retry. Common codes: `invalid_field`, `invalid_request` (wrong or unknown request field), `not_found`, `limit`, `out_of_bounds`, `forbidden` (outside `--root`), `gpu_unavailable`.
+Every failure has a `code` and a message starting with the field path, for example `invalid_field: entities.crate.scale: expected number in [0.01, 100]`. Fix exactly that field and retry. Common codes: `invalid_field`, `invalid_request` (wrong or unknown request field), `not_found`, `conflict` (id taken or still referenced), `limit`, `out_of_bounds`, `forbidden` (outside `--root`), `gpu_unavailable`.
 
 ## Good habits
 - Keep ids short and meaningful; they are used by queries, tracks and contacts.

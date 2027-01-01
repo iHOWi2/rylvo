@@ -239,6 +239,10 @@
             "model"
           ]
         },
+        "meta": {
+          "description": "Free JSON kept with the entity (up to 16 KiB): game state, notes, links.",
+          "type": "object"
+        },
         "position": {
           "$ref": "#/$defs/point",
           "description": "Base point of the entity in world units (about metres)."
@@ -265,6 +269,16 @@
           "maximum": 100,
           "minimum": 0.01,
           "type": "number"
+        },
+        "tags": {
+          "description": "Free labels; query can filter by tag.",
+          "items": {
+            "maxLength": 32,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 16,
+          "type": "array"
         },
         "velocity": {
           "default": [

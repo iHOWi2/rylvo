@@ -61,6 +61,7 @@ Every failure has a stable `code` in addition to the human-readable `error`: `{"
 | `unknown_op` | Unknown `op` or CLI command |
 | `invalid_field` | A scene or entity value is missing, mistyped, unknown or out of range |
 | `not_found` | Unknown entity id |
+| `conflict` | The id is taken, or a removed entity is still referenced |
 | `limit` | Entity, island, tick, frame-size or model-memory limit exceeded |
 | `out_of_bounds` | A step would move an entity outside the world; the step is not applied |
 | `io_error` | A file could not be read or written |
@@ -127,3 +128,20 @@ Give an entity a `body` to make it a dynamic rigid body simulated by [Jolt Physi
 ## Camera and animation
 
 The camera can tilt (`pitch`) and bank (`roll`), aim with `look_at`, chase an entity with `follow`, and everything from the camera to the sun can be keyframed under `animation`. See [animation.md](animation.md).
+
+## Editing safely
+
+| Op | Fields | Result |
+|---|---|---|
+| `undo` / `redo` | optional `steps` | Reverts or re-applies changes; returns their labels and what remains |
+| `history` | none | `undo` and `redo` lists with each entry's op and tick |
+| `batch` | `requests`, optional `dry_run` | All requests as one change; with `dry_run` a `changes` preview and nothing applied |
+| `duplicate` | `id`, `as`, optional `offset` | Copy of an entity |
+| `remove` | `ids` | Deletes entities; `conflict` if still referenced |
+| `rename` | `id`, `to` | New id; `look_at`, `follow` and tracks follow |
+| `diff` | optional `from` (checkpoint or `previous`) | JSON Patch (RFC 6902) from that state to now |
+
+- Every change (`patch`, `place`, `step`, `record`, `batch`, `duplicate`, `remove`, `rename`, `restore`, `reload`) is one undo step; 200 are kept per session. A new change clears the redo list. A request that fails, at any point, leaves the world exactly as it was.
+- Inside `batch`, failures are reported as `requests[i]: ...` with the inner code; scene edits and queries are allowed, side effects (save, render, record, bench), history and checkpoint ops are not.
+- Entities may carry `tags` (filter with `query {"tag": ...}`) and `meta`, any JSON object up to 16 KiB.
+- `rylvo serve scene.json --journal log.jsonl` appends every request and reply; `rylvo replay scene.json log.jsonl` runs the requests again and lists mismatches (timings of render, bench and record are not compared). Replays of deterministic sessions match exactly.

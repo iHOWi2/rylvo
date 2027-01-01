@@ -71,6 +71,8 @@ struct Entity {
   std::optional<Body> body;
   bool animated = false; // Driven by an animation track
   std::vector<ClipPlayback> clips;
+  std::vector<std::string> tags; // Free labels for queries
+  Json meta;                     // Free JSON data kept with the entity (game state, notes)
   // Full orientation, including the legacy model yaw.
   Quat orientation() const { return kind == "model" ? rotation * yawQuat(yaw) : rotation; }
   // Entities that change position over time; they are redrawn every tick.

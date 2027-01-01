@@ -25,6 +25,36 @@
       "additionalProperties": false,
       "properties": {
         "op": {
+          "const": "batch"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "dry_run": {
+          "default": false,
+          "type": "boolean"
+        },
+        "requests": {
+          "items": {
+            "type": "object"
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "op",
+        "requests"
+      ],
+      "type": "object",
+      "title": "batch",
+      "description": "Run several requests as one change: all succeed or nothing changes, and it is one undo step. Failures name the request, e.g. requests[2]: .... With dry_run the changes are previewed as a JSON Patch list and not applied. Not allowed inside: batch, undo, redo, history, save, render, record, bench, checkpoint, restore, forget."
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
           "const": "bench"
         },
         "tag": {
@@ -107,6 +137,65 @@
       "additionalProperties": false,
       "properties": {
         "op": {
+          "const": "diff"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "from": {
+          "default": "previous",
+          "description": "A checkpoint name, or previous.",
+          "type": "string"
+        }
+      },
+      "type": "object",
+      "title": "diff",
+      "description": "What changed since a checkpoint, or since the previous undo step: a JSON Patch (RFC 6902) list.",
+      "required": [
+        "op"
+      ]
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "duplicate"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "as": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "offset": {
+          "items": {
+            "maximum": 100000,
+            "minimum": -100000,
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "op",
+        "id",
+        "as"
+      ],
+      "type": "object",
+      "title": "duplicate",
+      "description": "Copy an entity under a new id, optionally moved by offset."
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
           "const": "forget"
         },
         "tag": {
@@ -155,6 +244,23 @@
       "type": "object",
       "title": "ground",
       "description": "Height of the highest surface at (x, z): y, surface (entity, terrain or water), entity id and normal. Use it to place things on islands."
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "history"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        }
+      },
+      "type": "object",
+      "title": "history",
+      "description": "The undo and redo lists, oldest first, with the op and tick of each entry.",
+      "required": [
+        "op"
+      ]
     },
     {
       "additionalProperties": false,
@@ -502,6 +608,10 @@
                 "model"
               ]
             },
+            "meta": {
+              "description": "Free JSON kept with the entity (up to 16 KiB): game state, notes, links.",
+              "type": "object"
+            },
             "position": {
               "description": "Base point of the entity in world units (about metres).",
               "items": {
@@ -535,6 +645,16 @@
               "maximum": 100,
               "minimum": 0.01,
               "type": "number"
+            },
+            "tags": {
+              "description": "Free labels; query can filter by tag.",
+              "items": {
+                "maxLength": 32,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 16,
+              "type": "array"
             },
             "velocity": {
               "default": [
@@ -639,7 +759,7 @@
           "const": "query"
         },
         "tag": {
-          "description": "Echoed in the reply."
+          "type": "string"
         },
         "center": {
           "items": {
@@ -673,7 +793,7 @@
       ],
       "type": "object",
       "title": "query",
-      "description": "Entities whose position lies within a radius, nearest first, with world bounds."
+      "description": "Entities whose position lies within a radius, nearest first, with world bounds and tags."
     },
     {
       "additionalProperties": false,
@@ -832,6 +952,29 @@
       "additionalProperties": false,
       "properties": {
         "op": {
+          "const": "redo"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "steps": {
+          "default": 1,
+          "maximum": 1000,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "type": "object",
+      "title": "redo",
+      "description": "Re-apply changes undone since the last new change.",
+      "required": [
+        "op"
+      ]
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
           "const": "reload"
         },
         "tag": {
@@ -844,6 +987,58 @@
       "required": [
         "op"
       ]
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "remove"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "ids": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "op",
+        "ids"
+      ],
+      "type": "object",
+      "title": "remove",
+      "description": "Delete entities. Fails with conflict if look_at, follow or an animation track still uses one."
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "rename"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "id": {
+          "type": "string"
+        },
+        "to": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "id",
+        "to"
+      ],
+      "type": "object",
+      "title": "rename",
+      "description": "Give an entity a new id; look_at, follow and its animation track follow the new name."
     },
     {
       "additionalProperties": false,
@@ -975,6 +1170,29 @@
       "type": "object",
       "title": "step",
       "description": "Advance the simulation by a number of 1/60 s ticks. With bodies, runs rigid-body physics and returns new contacts (a, b, tick, point, impact speed in m/s). Fails without changes if an entity would leave the world."
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "undo"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "steps": {
+          "default": 1,
+          "maximum": 1000,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "type": "object",
+      "title": "undo",
+      "description": "Revert the last changes (patch, place, step, record, batch, duplicate, remove, rename, restore, reload). Up to 200 are kept for the session.",
+      "required": [
+        "op"
+      ]
     },
     {
       "additionalProperties": false,

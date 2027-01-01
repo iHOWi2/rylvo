@@ -2,7 +2,17 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.8.0 · unreleased
+## 0.9.0 · unreleased
+
+### Added
+- Undo and redo with a session history of 200 changes (`undo`, `redo`, `history`); a failed change now always leaves the world as it was.
+- `batch`: several requests as one all-or-nothing change and one undo step, with `dry_run` previews as JSON Patch.
+- `duplicate`, `remove` (with clear `conflict` errors for referenced entities) and `rename` (updates look_at, follow and tracks).
+- Entity `tags` (filter with `query`) and free `meta` JSON.
+- `diff` against a checkpoint or the previous step.
+- `serve --journal FILE` and `rylvo replay` to record sessions and check that they replay identically.
+
+## 0.8.0
 
 ### Added
 - Skeletal and node animation from glTF: skins (up to 1024 joints, four weights per vertex) and animated nodes, clips with linear, step and cubic-spline channels, GPU skinning through a joint palette texture, and the entity field `clips` with speed, offset, weight, start/end, fade_in/fade_out and looping layers that blend (below a total weight of 1 the rest pose fills in). Spatial queries see the current pose; `model` reports joints and clips. Tested on a generated rig against hand-computed poses and on the Khronos Fox.
