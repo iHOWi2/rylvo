@@ -105,8 +105,6 @@ int Renderer::drawModels(const World &world, float aspect, float focal, float fl
   GLuint p = depth ? modelShadow : modelProgram;
   glUseProgram(p);
   glUniform1f(glGetUniformLocation(p, "mirror"), flip);
-  float angle = world.yaw * .017453293f;
-  float c = std::cos(angle), s = std::sin(angle);
   for (auto &[key, batch] : models)
     batch.visible.clear();
   for (auto &[id, e] : world.entities) {
@@ -133,12 +131,8 @@ int Renderer::drawModels(const World &world, float aspect, float focal, float fl
           std::abs(dz) > 42 + r.z + slope * r.y)
         continue;
     } else {
-      Vec offset = a - world.camera;
-      float d = offset.x * s - offset.z * c, x = offset.x * c + offset.z * s;
-      float farthest = d + std::abs(s) * r.x + std::abs(c) * r.z, y = a.y * flip - world.camera.y;
-      float lateral = std::abs(c) * r.x + std::abs(s) * r.z;
-      if (farthest <= 0 || std::abs(x) > farthest * aspect / focal + lateral ||
-          y - r.y > .84f * farthest / focal || y + r.y < -1.16f * farthest / focal)
+      float distance;
+      if (!inView(world, a, r, aspect, focal, flip, distance))
         continue;
     }
     batch.visible.push_back({e.position, e.scale, e.color, q});

@@ -1,7 +1,7 @@
 #pragma once
 namespace rylvo::shaders {
 constexpr auto lighting = R"glsl(
-uniform vec3 eye;
+uniform vec3 eye,camRight,camUp,camForward;
 uniform float sun,daylight,focal;
 uniform vec2 shadowOrigin;
 uniform sampler2DShadow shadowMap;
@@ -62,10 +62,9 @@ void main(){
     tex.y=step(1.5,material.x);
     tex.x-=tex.y*2.;
   }
-  vec3 p=point-eye;
-  float x=dot(p.xz,rotation);
-  float d=dot(p.xz,vec2(rotation.y,-rotation.x));
-  gl_Position=vec4(x*focal/aspect,(point.y*mirror-eye.y)*focal+0.16*d,1.0004*d-0.12,d);
+  vec3 p=vec3(point.x,point.y*mirror,point.z)-eye;
+  float d=dot(p,camForward);
+  gl_Position=vec4(dot(p,camRight)*focal/aspect,dot(p,camUp)*focal+0.16*d,1.0004*d-0.12,d);
   float dist=length(p.xz);
   float light=clamp(dot(p.xz/max(.001,dist),normalize(vec2(sun,-1.))),0.,1.);
   light=pow(light,18.);
@@ -200,9 +199,9 @@ void main(){
   if(mirror==0.){
     gl_Position=vec4(lightSpace(point)*2.-1.,1.);
   }else{
-    vec3 p=point-eye;
-    float d=dot(p.xz,vec2(rotation.y,-rotation.x));
-    gl_Position=vec4(dot(p.xz,rotation)*focal/aspect,(point.y*mirror-eye.y)*focal+.16*d,1.0004*d-.12,d);
+    vec3 p=vec3(point.x,point.y*mirror,point.z)-eye;
+    float d=dot(p,camForward);
+    gl_Position=vec4(dot(p,camRight)*focal/aspect,dot(p,camUp)*focal+.16*d,1.0004*d-.12,d);
   }
 }
 )glsl";
@@ -280,9 +279,9 @@ uniform sampler2D reflection, grain, panorama;
 uniform float aspect, time;
 uniform vec2 rotation;
 out vec4 pixel;
-vec3 atmosphere(vec2 p){
-  float longitude=atan(p.x,1.)+atan(rotation.y,rotation.x)-atan(sun);
-  float elevation=atan(abs(p.y)*inversesqrt(1.+p.x*p.x));
+vec3 atmosphere(vec3 r){
+  float longitude=atan(dot(r.xz,rotation),dot(r.xz,vec2(rotation.y,-rotation.x)))+atan(rotation.y,rotation.x)-atan(sun);
+  float elevation=atan(abs(r.y)*inversesqrt(max(dot(r.xz,r.xz),1e-8)));
   vec2 coords=vec2(.609+longitude*.159155,1.-max(.0,elevation-.064)*1.528);
   vec3 sky=textureLod(panorama,coords,0.).rgb;
   float dist=length(vec2(sin(.5*longitude)*2.,elevation-.121));
@@ -293,10 +292,11 @@ vec3 atmosphere(vec2 p){
 }
 void main(){
   vec2 p=(uv*2.-vec2(1.,1.16))*vec2(aspect,1.)/focal;
+  vec3 r=camRight*p.x+camUp*p.y+camForward;
   vec3 col;
-  if(p.y<0.){
-    float depth=-p.y;
-    vec2 dir=vec2(p.x*rotation.x+rotation.y,p.x*rotation.y-rotation.x);
+  if(r.y<0.){
+    float depth=-r.y;
+    vec2 dir=r.xz;
     vec2 world=eye.xz+eye.y*dir/max(.009,depth);
     vec2 flow=vec2(time*.00072,time*.0014);
     vec2 q=world*vec2(.0046,.014);
@@ -306,7 +306,7 @@ void main(){
     vec2 normal=a*.66+b*.52+c*.35;
     vec2 delta=normal*vec2(.028,.059)*smoothstep(.0,.075,depth)*(1.-.68*daylight);
     vec4 reflected=texture(reflection,uv+delta);
-    vec3 sky=atmosphere(p+delta*vec2(aspect,1.)*(2./focal));
+    vec3 sky=atmosphere(r+(camRight*(delta.x*aspect)+camUp*delta.y)*(2./focal));
     vec3 lake=sky*(1.-reflected.a)+reflected.rgb;
     float incidence=clamp(depth/length(dir)+normal.y*.14,0.,1.);
     float fresnel=.22+.78*pow(1.-incidence,3.25);
@@ -317,7 +317,7 @@ void main(){
     float ray=dot(normalize(dir),normalize(vec2(sun,-1.)));
     float sparkle=exp((ray-1.)*264.)*smoothstep(.24,.63,normal.y+.1*normal.x);
     col+=vec3(1.,.82,.47)*sparkle*(1.-reflected.a)*(1.-daylight)*light;
-  }else col=atmosphere(p);
+  }else col=atmosphere(r);
   col*=1.-.21*dot(uv-.5,uv-.5);
   pixel=vec4(col,1.);
 }

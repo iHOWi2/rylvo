@@ -175,7 +175,202 @@ Entity entity(const Json &j, const std::string &path) {
     bad(join(path, "angular_velocity"), "only bodies spin; add a body");
   return e;
 }
+Track track(const Json &keys, const std::string &path,
+            std::initializer_list<std::string_view> allowed) {
+  if (!keys.is_array() || keys.empty() || keys.size() > 1024)
+    bad(path, "expected 1 to 1024 keyframes");
+  Track result;
+  static const std::map<std::string, int> eases = {
+      {"linear", 0}, {"in", 1}, {"out", 2}, {"in_out", 3}, {"step", 4}};
+  for (size_t i = 0; i < keys.size(); i++) {
+    auto where = path + "[" + std::to_string(i) + "]";
+    const auto &k = keys[i];
+    std::vector<std::string_view> names(allowed);
+    names.insert(names.end(), {"time", "ease", "path"});
+    if (!k.is_object())
+      bad(where, "expected keyframe object");
+    for (const auto &[key, value] : k.items())
+      if (std::find(names.begin(), names.end(), key) == names.end())
+        bad(join(where, key), "unknown field for this track");
+    Key key;
+    key.time = number(need(k, "time", where), 0, 86400, join(where, "time"));
+    if (!result.empty() && key.time <= result.back().time)
+      bad(join(where, "time"), "keyframe times must increase");
+    if (auto e = optional(k, "ease")) {
+      if (!e->is_string() || !eases.contains(e->get<std::string>()))
+        bad(join(where, "ease"), "expected linear, in, out, in_out or step");
+      key.ease = eases.at(e->get<std::string>());
+    }
+    if (auto p = optional(k, "path")) {
+      if (!p->is_string() || (*p != "linear" && *p != "spline"))
+        bad(join(where, "path"), "expected linear or spline");
+      key.spline = *p == "spline";
+    }
+    if (k.contains("position"))
+      key.position = vec(k["position"], -10000, 10000, join(where, "position"));
+    if (k.contains("color"))
+      key.color = vec(k["color"], 0, 1, join(where, "color"));
+    if (k.contains("rotation"))
+      key.rotation = quaternion(k["rotation"], join(where, "rotation"));
+    auto scalar = [&](const char *name, std::optional<float> &out, float lo, float hi) {
+      if (k.contains(name))
+        out = number(k[name], lo, hi, join(where, name));
+    };
+    scalar("yaw", key.yaw, -360, 360);
+    scalar("pitch", key.pitch, -89, 89);
+    scalar("roll", key.roll, -180, 180);
+    scalar("fov", key.fov, 20, 85);
+    scalar("scale", key.scale, .01f, 100);
+    scalar("sun", key.sun, -1, 1);
+    scalar("daylight", key.daylight, 0, 1);
+    if (key.position && std::string_view(path) == "animation.camera" && key.position->y < .1f)
+      bad(join(where, "position[1]"), "must be at least 0.1 (above the water)");
+    result.push_back(key);
+  }
+  return result;
+}
+float ease(float u, int kind) {
+  switch (kind) {
+  case 1:
+    return u * u;
+  case 2:
+    return 1 - (1 - u) * (1 - u);
+  case 3:
+    return u * u * (3 - 2 * u);
+  case 4:
+    return 0;
+  default:
+    return u;
+  }
+}
+Quat slerp(Quat a, Quat b, float t) {
+  float dot = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+  if (dot < 0) {
+    b = {-b.x, -b.y, -b.z, -b.w};
+    dot = -dot;
+  }
+  float wa = 1 - t, wb = t;
+  if (dot < .9995f) {
+    float angle = std::acos(std::min(dot, 1.f)), sine = std::sin(angle);
+    wa = std::sin((1 - t) * angle) / sine;
+    wb = std::sin(t * angle) / sine;
+  }
+  Quat q{a.x * wa + b.x * wb, a.y * wa + b.y * wb, a.z * wa + b.z * wb, a.w * wa + b.w * wb};
+  float length = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+  return {q.x / length, q.y / length, q.z / length, q.w / length};
+}
+// Value of one property at time t, from the keys that set it.
+template <class T, class Mix>
+std::optional<T> sample(const Track &keys, std::optional<T> Key::*field, double t, Mix mix) {
+  const Key *before = nullptr, *after = nullptr;
+  for (const auto &key : keys) {
+    if (!(key.*field))
+      continue;
+    if (key.time <= t)
+      before = &key;
+    else {
+      after = &key;
+      break;
+    }
+  }
+  if (!before && !after)
+    return std::nullopt;
+  if (!after)
+    return *(before->*field);
+  if (!before)
+    return *(after->*field);
+  float u = ease(float((t - before->time) / (after->time - before->time)), after->ease);
+  return mix(*(before->*field), *(after->*field), u, before, after);
+}
+std::optional<Vec> samplePosition(const Track &keys, double t) {
+  return sample<Vec>(keys, &Key::position, t,
+                     [&](Vec a, Vec b, float u, const Key *from, const Key *to) {
+                       if (!to->spline)
+                         return a + (b - a) * u;
+                       // Catmull-Rom through the neighbouring keyed positions.
+                       Vec p0 = a, p3 = b;
+                       for (auto it = keys.begin(); it != keys.end(); ++it) {
+                         if (&*it == from)
+                           for (auto back = it; back != keys.begin();)
+                             if ((--back)->position) {
+                               p0 = *back->position;
+                               break;
+                             }
+                         if (&*it == to)
+                           for (auto next = it + 1; next != keys.end(); ++next)
+                             if (next->position) {
+                               p3 = *next->position;
+                               break;
+                             }
+                       }
+                       float u2 = u * u, u3 = u2 * u;
+                       return (a * 2 + (b - p0) * u + (p0 * 2 - a * 5 + b * 4 - p3) * u2 +
+                               (a * 3 - p0 - b * 3 + p3) * u3) *
+                              .5f;
+                     });
+}
+std::optional<float> sampleScalar(const Track &keys, std::optional<float> Key::*field, double t) {
+  return sample<float>(keys, field, t, [](float a, float b, float u, const Key *, const Key *) {
+    return a + (b - a) * u;
+  });
+}
 } // namespace
+
+void World::pose(const std::string &id, double t, Vec &position, Quat &rotation) const {
+  const auto &keys = animation.entities.at(id);
+  const auto &e = entities.at(id);
+  position = samplePosition(keys, t).value_or(e.position);
+  rotation =
+      sample<Quat>(keys, &Key::rotation, t, [](Quat a, Quat b, float u, const Key *, const Key *) {
+        return slerp(a, b, u);
+      }).value_or(e.rotation);
+}
+
+void World::animate(double t) {
+  const auto &a = animation;
+  if (auto v = sampleScalar(a.environment, &Key::sun, t))
+    sun = *v;
+  if (auto v = sampleScalar(a.environment, &Key::daylight, t))
+    daylight = *v;
+  for (const auto &[id, keys] : a.entities) {
+    auto &e = entities.at(id);
+    pose(id, t, e.position, e.rotation);
+    if (auto v = sampleScalar(keys, &Key::scale, t))
+      e.scale = *v;
+    if (auto v =
+            sample<Vec>(keys, &Key::color, t, [](Vec x, Vec y, float u, const Key *, const Key *) {
+              return x + (y - x) * u;
+            }))
+      e.color = *v;
+  }
+  if (auto v = samplePosition(a.camera, t))
+    camera = *v;
+  for (auto [field, target] : {std::pair{&Key::yaw, &yaw}, std::pair{&Key::pitch, &pitch},
+                               std::pair{&Key::roll, &roll}, std::pair{&Key::fov, &fov}})
+    if (auto v = sampleScalar(a.camera, field, t))
+      *target = *v;
+  if (!a.followId.empty()) {
+    const auto &e = entities.at(a.followId);
+    Vec offset = a.followOffset;
+    if (a.followEntityFrame) { // Turn the offset with the entity's heading only.
+      auto heading = e.orientation().rotate({0, 0, -1});
+      float angle = std::atan2(heading.x, -heading.z);
+      float c = std::cos(angle), s = std::sin(angle);
+      offset = {c * offset.x - s * offset.z, offset.y, s * offset.x + c * offset.z};
+    }
+    camera = e.position + offset;
+    camera.y = std::max(camera.y, .1f);
+  }
+  if (!a.lookId.empty() || a.lookPoint) {
+    Vec target = a.lookPoint ? *a.lookPoint : entities.at(a.lookId).position;
+    Vec d = target - camera;
+    float flat = std::sqrt(d.x * d.x + d.z * d.z);
+    if (flat > 1e-6f || std::abs(d.y) > 1e-6f) {
+      yaw = std::atan2(d.x, -d.z) * 57.29578f;
+      pitch = std::clamp(std::atan2(d.y, flat) * 57.29578f, -89.f, 89.f);
+    }
+  }
+}
 
 int integer(const Json &v, int lo, int hi, const std::string &path) {
   if (!v.is_number_integer() || v.get<double>() < lo || v.get<double>() > hi)
@@ -185,8 +380,8 @@ int integer(const Json &v, int lo, int hi, const std::string &path) {
 
 World World::parse(const Json &j, const fs::path &folder, const World *cache) {
   fields(j,
-         {"camera", "yaw", "sun", "daylight", "fov", "seed", "tick", "landscape", "physics",
-          "entities"},
+         {"camera", "yaw", "pitch", "roll", "sun", "daylight", "fov", "seed", "tick", "landscape",
+          "physics", "look_at", "follow", "animation", "entities"},
          "");
   auto landscape = optional(j, "landscape");
   if (landscape && !landscape->is_boolean())
@@ -203,7 +398,12 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
           {},
           {},
           folder,
+          {},
+          0,
+          0,
           {}};
+  w.pitch = number(j, "pitch", 0, -89, 89, "");
+  w.roll = number(j, "roll", 0, -180, 180, "");
   if (auto physics = optional(j, "physics")) {
     fields(*physics, {"gravity", "water_density", "seabed"}, "physics");
     auto &p = w.physics;
@@ -248,6 +448,64 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
     if ((kind == "island" || kind == "woodland") && ++islands > 48)
       throw Error("limit", path + ": at most 48 islands and woodlands");
   }
+  // Camera rigs and animation tracks.
+  auto &anim = w.animation;
+  auto entityId = [&](const Json &v, const std::string &path) {
+    if (!v.is_string() || !w.entities.contains(v.get<std::string>()))
+      bad(path, "expected the id of an entity");
+    return v.get<std::string>();
+  };
+  if (auto look = optional(j, "look_at")) {
+    if (look->is_string())
+      anim.lookId = entityId(*look, "look_at");
+    else
+      anim.lookPoint = vec(*look, -10000, 10000, "look_at");
+    anim.source["look_at"] = *look;
+  }
+  if (auto follow = optional(j, "follow")) {
+    fields(*follow, {"id", "offset", "frame"}, "follow");
+    anim.followId = entityId(need(*follow, "id", "follow"), "follow.id");
+    anim.followOffset = vec(*follow, "offset", {0, 3, 8}, -1000, 1000, "follow");
+    if (auto frame = optional(*follow, "frame")) {
+      if (!frame->is_string() || (*frame != "world" && *frame != "entity"))
+        bad("follow.frame", "expected world or entity");
+      anim.followEntityFrame = *frame == "entity";
+    }
+    anim.source["follow"] = *follow;
+  }
+  if (auto tracks = optional(j, "animation")) {
+    fields(*tracks, {"camera", "environment", "entities"}, "animation");
+    if (auto c = optional(*tracks, "camera"))
+      anim.camera = track(*c, "animation.camera", {"position", "yaw", "pitch", "roll", "fov"});
+    if (auto e = optional(*tracks, "environment"))
+      anim.environment = track(*e, "animation.environment", {"sun", "daylight"});
+    if (auto list = optional(*tracks, "entities")) {
+      if (!list->is_object())
+        bad("animation.entities", "expected tracks by entity id");
+      for (const auto &[id, keys] : list->items()) {
+        auto path = "animation.entities." + id;
+        if (!w.entities.contains(id))
+          bad(path, "unknown entity");
+        auto &e = w.entities.at(id);
+        if (e.body)
+          bad(path, "bodies are simulated and cannot be animated");
+        if (e.velocity.x || e.velocity.y || e.velocity.z)
+          bad(path, "remove the entity's velocity; the track sets its position");
+        anim.entities[id] = track(keys, path, {"position", "rotation", "scale", "color"});
+        e.animated = true;
+      }
+    }
+    if (!anim.lookId.empty() || anim.lookPoint)
+      for (const auto &key : anim.camera)
+        if (key.yaw || key.pitch)
+          bad("animation.camera", "yaw and pitch come from look_at; remove them or look_at");
+    if (!anim.followId.empty())
+      for (const auto &key : anim.camera)
+        if (key.position)
+          bad("animation.camera", "the position comes from follow; remove it or follow");
+    anim.source["animation"] = *tracks;
+  }
+  w.animate(w.tick / 60.0);
   return w;
 }
 
@@ -283,6 +541,12 @@ Json World::snapshot(const fs::path &output) const {
   Json scene = {{"camera", camera},   {"yaw", yaw},   {"sun", sun},   {"daylight", daylight},
                 {"fov", fov},         {"seed", seed}, {"tick", tick}, {"landscape", landscape},
                 {"entities", objects}};
+  for (const auto &[key, value] : animation.source.items())
+    scene[key] = value;
+  if (pitch)
+    scene["pitch"] = pitch;
+  if (roll)
+    scene["roll"] = roll;
   if (!(physics == PhysicsSettings{}))
     scene["physics"] = {{"gravity", physics.gravity},
                         {"water_density", physics.waterDensity},
@@ -299,8 +563,8 @@ void World::step(int frames) {
     throw Error("limit", "tick limit exceeded (at most 100000000)");
   std::vector<std::pair<Entity *, Vec>> next;
   for (auto &[id, e] : entities) {
-    if (e.body || (!e.velocity.x && !e.velocity.y && !e.velocity.z))
-      continue; // Bodies move only in the physics simulation.
+    if (e.body || e.animated || (!e.velocity.x && !e.velocity.y && !e.velocity.z))
+      continue; // Bodies move only in the physics simulation; tracks set animated ones.
     const auto delta = e.velocity * (1.f / 60.f);
     auto p = e.position;
     for (int n = 0; n < frames; ++n)
@@ -313,6 +577,7 @@ void World::step(int frames) {
   for (auto &[entity, position] : next)
     entity->position = position;
   tick += frames;
+  animate(tick / 60.0);
 }
 
 Json load(const std::string &path) {

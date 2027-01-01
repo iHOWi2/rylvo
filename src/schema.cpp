@@ -16,6 +16,14 @@ const char *source = R"json({
     "properties": {
       "camera": {"$ref": "#/$defs/point", "description": "Camera position. y must be at least 0.1 (above the water)."},
       "yaw": {"type": "number", "minimum": -360, "maximum": 360, "default": 0, "description": "Camera heading in degrees."},
+      "pitch": {"type": "number", "minimum": -89, "maximum": 89, "default": 0, "description": "Camera tilt in degrees; positive looks up."},
+      "roll": {"type": "number", "minimum": -180, "maximum": 180, "default": 0, "description": "Camera bank in degrees; positive turns the image clockwise."},
+      "look_at": {"description": "Aim the camera at an entity id or a point; yaw and pitch then follow it. The target appears at the image's principal point (centre, 42 % from the top).", "anyOf": [{"type": "string", "minLength": 1}, {"$ref": "#/$defs/point"}]},
+      "follow": {"type": "object", "additionalProperties": false, "required": ["id"], "description": "Keep the camera at an offset from an entity.", "properties": {"id": {"type": "string", "minLength": 1}, "offset": {"type": "array", "items": {"type": "number", "minimum": -1000, "maximum": 1000}, "minItems": 3, "maxItems": 3, "default": [0, 3, 8]}, "frame": {"enum": ["world", "entity"], "default": "world", "description": "entity turns the offset with the entity's heading, for chase cameras."}}},
+      "animation": {"type": "object", "additionalProperties": false, "description": "Keyframe tracks evaluated at time tick / 60 s. Keys must have increasing times; properties interpolate between the keys that set them.", "properties": {
+        "camera": {"type": "array", "minItems": 1, "maxItems": 1024, "items": {"$ref": "#/$defs/cameraKey"}},
+        "environment": {"type": "array", "minItems": 1, "maxItems": 1024, "items": {"$ref": "#/$defs/environmentKey"}},
+        "entities": {"type": "object", "additionalProperties": {"type": "array", "minItems": 1, "maxItems": 1024, "items": {"$ref": "#/$defs/entityKey"}}, "description": "Tracks by entity id. Animated entities must not have a body or velocity; they push bodies."}}},
       "sun": {"type": "number", "minimum": -1, "maximum": 1, "default": 0.18, "description": "Horizontal sun position, -1 left to 1 right."},
       "daylight": {"type": "number", "minimum": 0, "maximum": 1, "default": 0, "description": "0 is golden hour, 1 is noon."},
       "fov": {"type": "number", "minimum": 20, "maximum": 85, "default": 54.3, "description": "Vertical field of view in degrees."},
@@ -41,6 +49,12 @@ const char *source = R"json({
       }
     },
     "$defs": {
+      "cameraKey": {"type": "object", "additionalProperties": false, "required": ["time"], "properties": {"time": {"$ref": "#/$defs/time"}, "ease": {"$ref": "#/$defs/ease"}, "path": {"$ref": "#/$defs/path"}, "position": {"$ref": "#/$defs/point"}, "yaw": {"type": "number", "minimum": -360, "maximum": 360}, "pitch": {"type": "number", "minimum": -89, "maximum": 89}, "roll": {"type": "number", "minimum": -180, "maximum": 180}, "fov": {"type": "number", "minimum": 20, "maximum": 85}}},
+      "environmentKey": {"type": "object", "additionalProperties": false, "required": ["time"], "properties": {"time": {"$ref": "#/$defs/time"}, "ease": {"$ref": "#/$defs/ease"}, "sun": {"type": "number", "minimum": -1, "maximum": 1}, "daylight": {"type": "number", "minimum": 0, "maximum": 1}}},
+      "entityKey": {"type": "object", "additionalProperties": false, "required": ["time"], "properties": {"time": {"$ref": "#/$defs/time"}, "ease": {"$ref": "#/$defs/ease"}, "path": {"$ref": "#/$defs/path"}, "position": {"$ref": "#/$defs/point"}, "rotation": {"type": "array", "items": {"type": "number", "minimum": -1, "maximum": 1}, "minItems": 4, "maxItems": 4}, "scale": {"type": "number", "minimum": 0.01, "maximum": 100}, "color": {"type": "array", "items": {"type": "number", "minimum": 0, "maximum": 1}, "minItems": 3, "maxItems": 3}}},
+      "time": {"type": "number", "minimum": 0, "maximum": 86400, "description": "Seconds from tick 0."},
+      "ease": {"enum": ["linear", "in", "out", "in_out", "step"], "default": "linear", "description": "Timing of the segment that ends at this key; step holds the previous value."},
+      "path": {"enum": ["linear", "spline"], "default": "linear", "description": "spline moves positions along a smooth Catmull-Rom curve through the keys."},
       "point": {"type": "array", "items": {"type": "number", "minimum": -10000, "maximum": 10000}, "minItems": 3, "maxItems": 3},
       "entity": {
         "type": "object",

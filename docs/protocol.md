@@ -123,3 +123,7 @@ Give an entity a `body` to make it a dynamic rigid body simulated by [Jolt Physi
 ## Video
 
 `record` renders the simulation to MP4, MKV, MOV, WebM or PNG frames at up to 8K and 240 fps. See [video.md](video.md).
+
+## Camera and animation
+
+The camera can tilt (`pitch`) and bank (`roll`), aim with `look_at`, chase an entity with `follow`, and everything from the camera to the sun can be keyframed under `animation`. See [animation.md](animation.md).

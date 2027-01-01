@@ -1,5 +1,57 @@
 {
   "$defs": {
+    "cameraKey": {
+      "additionalProperties": false,
+      "properties": {
+        "ease": {
+          "$ref": "#/$defs/ease"
+        },
+        "fov": {
+          "maximum": 85,
+          "minimum": 20,
+          "type": "number"
+        },
+        "path": {
+          "$ref": "#/$defs/path"
+        },
+        "pitch": {
+          "maximum": 89,
+          "minimum": -89,
+          "type": "number"
+        },
+        "position": {
+          "$ref": "#/$defs/point"
+        },
+        "roll": {
+          "maximum": 180,
+          "minimum": -180,
+          "type": "number"
+        },
+        "time": {
+          "$ref": "#/$defs/time"
+        },
+        "yaw": {
+          "maximum": 360,
+          "minimum": -360,
+          "type": "number"
+        }
+      },
+      "required": [
+        "time"
+      ],
+      "type": "object"
+    },
+    "ease": {
+      "default": "linear",
+      "description": "Timing of the segment that ends at this key; step holds the previous value.",
+      "enum": [
+        "linear",
+        "in",
+        "out",
+        "in_out",
+        "step"
+      ]
+    },
     "entity": {
       "additionalProperties": false,
       "dependentRequired": {
@@ -181,6 +233,85 @@
       },
       "type": "object"
     },
+    "entityKey": {
+      "additionalProperties": false,
+      "properties": {
+        "color": {
+          "items": {
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "ease": {
+          "$ref": "#/$defs/ease"
+        },
+        "path": {
+          "$ref": "#/$defs/path"
+        },
+        "position": {
+          "$ref": "#/$defs/point"
+        },
+        "rotation": {
+          "items": {
+            "maximum": 1,
+            "minimum": -1,
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "scale": {
+          "maximum": 100,
+          "minimum": 0.01,
+          "type": "number"
+        },
+        "time": {
+          "$ref": "#/$defs/time"
+        }
+      },
+      "required": [
+        "time"
+      ],
+      "type": "object"
+    },
+    "environmentKey": {
+      "additionalProperties": false,
+      "properties": {
+        "daylight": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "ease": {
+          "$ref": "#/$defs/ease"
+        },
+        "sun": {
+          "maximum": 1,
+          "minimum": -1,
+          "type": "number"
+        },
+        "time": {
+          "$ref": "#/$defs/time"
+        }
+      },
+      "required": [
+        "time"
+      ],
+      "type": "object"
+    },
+    "path": {
+      "default": "linear",
+      "description": "spline moves positions along a smooth Catmull-Rom curve through the keys.",
+      "enum": [
+        "linear",
+        "spline"
+      ]
+    },
     "point": {
       "items": {
         "maximum": 10000,
@@ -190,6 +321,12 @@
       "maxItems": 3,
       "minItems": 3,
       "type": "array"
+    },
+    "time": {
+      "description": "Seconds from tick 0.",
+      "maximum": 86400,
+      "minimum": 0,
+      "type": "number"
     }
   },
   "$id": "https://github.com/iHOWi2/rylvo/blob/main/docs/schema/scene.schema.json",
@@ -197,6 +334,41 @@
   "additionalProperties": false,
   "description": "A Rylvo world. +Y is up, the water surface is y = 0, yaw 0 looks toward -Z and positive yaw turns right toward +X. Time advances in ticks of 1/60 s.",
   "properties": {
+    "animation": {
+      "additionalProperties": false,
+      "description": "Keyframe tracks evaluated at time tick / 60 s. Keys must have increasing times; properties interpolate between the keys that set them.",
+      "properties": {
+        "camera": {
+          "items": {
+            "$ref": "#/$defs/cameraKey"
+          },
+          "maxItems": 1024,
+          "minItems": 1,
+          "type": "array"
+        },
+        "entities": {
+          "additionalProperties": {
+            "items": {
+              "$ref": "#/$defs/entityKey"
+            },
+            "maxItems": 1024,
+            "minItems": 1,
+            "type": "array"
+          },
+          "description": "Tracks by entity id. Animated entities must not have a body or velocity; they push bodies.",
+          "type": "object"
+        },
+        "environment": {
+          "items": {
+            "$ref": "#/$defs/environmentKey"
+          },
+          "maxItems": 1024,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "camera": {
       "$ref": "#/$defs/point",
       "description": "Camera position. y must be at least 0.1 (above the water)."
@@ -220,6 +392,43 @@
       },
       "type": "object"
     },
+    "follow": {
+      "additionalProperties": false,
+      "description": "Keep the camera at an offset from an entity.",
+      "properties": {
+        "frame": {
+          "default": "world",
+          "description": "entity turns the offset with the entity's heading, for chase cameras.",
+          "enum": [
+            "world",
+            "entity"
+          ]
+        },
+        "id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "offset": {
+          "default": [
+            0,
+            3,
+            8
+          ],
+          "items": {
+            "maximum": 1000,
+            "minimum": -1000,
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
     "fov": {
       "default": 54.3,
       "description": "Vertical field of view in degrees.",
@@ -231,6 +440,18 @@
       "default": true,
       "description": "Draw the distant mountain landscape. It is also solid ground for bodies.",
       "type": "boolean"
+    },
+    "look_at": {
+      "anyOf": [
+        {
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/point"
+        }
+      ],
+      "description": "Aim the camera at an entity id or a point; yaw and pitch then follow it. The target appears at the image's principal point (centre, 42 % from the top)."
     },
     "physics": {
       "additionalProperties": false,
@@ -259,6 +480,20 @@
         }
       },
       "type": "object"
+    },
+    "pitch": {
+      "default": 0,
+      "description": "Camera tilt in degrees; positive looks up.",
+      "maximum": 89,
+      "minimum": -89,
+      "type": "number"
+    },
+    "roll": {
+      "default": 0,
+      "description": "Camera bank in degrees; positive turns the image clockwise.",
+      "maximum": 180,
+      "minimum": -180,
+      "type": "number"
     },
     "seed": {
       "default": 1,

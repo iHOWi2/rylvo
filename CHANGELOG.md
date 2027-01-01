@@ -2,9 +2,12 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.6.0 · unreleased
+## 0.7.0 · unreleased
 
 ### Added
+- Camera `pitch` and `roll` in the renderer, sky, water reflections, culling and spatial queries; level views are unchanged pixel for pixel.
+- `look_at` (an entity or a point) and `follow` (world or entity-relative offset) camera rigs.
+- Keyframe `animation` for the camera (position, yaw, pitch, roll, fov), environment (sun, daylight) and entities (position, rotation, scale, color), with linear, in, out, in_out and step easing and Catmull-Rom spline paths. Animated entities push bodies; tracks are evaluated at exact frame times when recording. See docs/animation.md.
 - `record` and `rylvo record`: video of the simulation through ffmpeg, H.264, H.265, AV1, VP9 or ProRes in MP4, MKV, MOV or WebM, up to 8192x4320 and 240 fps, quality presets or CRF, 10-bit, linear-light supersampling, or numbered PNG frames without ffmpeg. Frames are taken at exact times with motion interpolated between ticks, and the world advances exactly as with `step`. See docs/video.md.
 - Rigid-body physics with Jolt Physics 5.3 (cross-platform deterministic, single-threaded): entities with a `body` fall, collide, tumble and float. Buoyancy by submerged volume, water drag and wave damping, a seabed, kinematic pushers, per-kind densities, and contacts with impact speeds in the `step` reply. Scene-wide `physics` settings.
 - `rotation` quaternions for every entity, drawn by the renderer (models via a quaternion instance attribute), seen by spatial queries and simulated by physics; `angular_velocity` for bodies.
@@ -30,6 +33,7 @@ All notable changes to Rylvo are documented here. The project follows [Semantic 
 - Unknown one-shot commands fail before the scene is loaded.
 
 ### Fixed
+- Kinematic movers with triangle-mesh shapes (boats, islands, models moved by velocity or tracks) had no mass properties, which tripped Jolt assertions in debug builds; they now get explicit ones.
 - glTF accessors with offsets or strides that are not multiples of their component size caused misaligned reads (undefined behavior, found by fuzzing). They are now rejected as the glTF specification requires, and GLB binary chunks are copied to aligned memory.
 - `save`, `render` and the one-shot `patch`/`step`/`place` outputs are written to a temporary file and renamed into place, so an interrupted write never leaves a truncated scene or PNG.
 - `rylvo assets` without a subcommand reported "missing scene path".
