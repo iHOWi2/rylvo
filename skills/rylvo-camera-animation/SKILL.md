@@ -31,3 +31,14 @@ description: Frame shots and animate Rylvo scenes with pitch, roll, look_at, fol
 - Use 3+ keys with `spline` for natural camera moves; `in_out` for starts and stops.
 - Check framing over time: `step` through the shot and `look` at a few times; the subject's coverage should stay in a steady range.
 - To face an entity along heading h degrees (same convention as camera yaw: 0 faces -Z, 90 faces +X), use `rotation` [0, -sin(h/2), 0, cos(h/2)]; for example h = 90 gives [0, -0.7071, 0, 0.7071].
+
+## Character and object animation (glTF clips)
+Animated glTF/GLB models (skins or animated nodes) play their own clips. `model` lists the clips and durations.
+```json
+"fox": {"kind": "model", "asset": "Fox.glb", "position": [0, 0, 0], "scale": 0.02,
+        "clips": [{"name": "Walk", "end": 3, "fade_out": 0.4}, {"name": "Run", "start": 2.6, "fade_in": 0.4}]}
+```
+- Layer fields: `name`, `speed`, `offset`, `weight`, `start`/`end` (scene seconds), `fade_in`/`fade_out`, `loop`.
+- Crossfade by overlapping an ending layer's `fade_out` with a starting layer's `fade_in`. Weights summing below 1 blend toward the rest pose.
+- Move the character with an entity track (position/rotation) while a clip plays; match `speed` to the travel speed to avoid foot sliding.
+- Queries see the current pose; physics uses the rest pose.

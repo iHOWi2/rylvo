@@ -50,6 +50,7 @@ private:
   struct Body {
     Entity entity;
     float yaw = 0;
+    double time = -1; // Pose time of animated models
     bool cards = false;
     std::vector<Tri> tris;
     std::vector<Node> nodes;

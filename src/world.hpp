@@ -53,6 +53,13 @@ struct Body {
   float density = 0; // kg/m3; 0 means the default for the kind
   float friction = .6f, restitution = .2f;
 };
+// Playback of one animation clip of a model; several layers blend by weight.
+struct ClipPlayback {
+  std::string name;
+  float speed = 1, offset = 0, weight = 1, start = 0, fadeIn = 0, fadeOut = 0;
+  std::optional<float> end;
+  bool loop = true;
+};
 struct Entity {
   std::string kind;
   Vec position, velocity, color;
@@ -63,11 +70,13 @@ struct Entity {
   Vec spin; // Angular velocity in rad/s (bodies only)
   std::optional<Body> body;
   bool animated = false; // Driven by an animation track
+  std::vector<ClipPlayback> clips;
   // Full orientation, including the legacy model yaw.
   Quat orientation() const { return kind == "model" ? rotation * yawQuat(yaw) : rotation; }
   // Entities that change position over time; they are redrawn every tick.
   bool moving() const {
-    return body || animated || velocity.x != 0 || velocity.y != 0 || velocity.z != 0;
+    return body || animated || !clips.empty() || velocity.x != 0 || velocity.y != 0 ||
+           velocity.z != 0;
   }
 };
 // Camera axes. yaw 0 looks toward -Z and positive yaw turns right; positive pitch

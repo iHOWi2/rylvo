@@ -23,7 +23,7 @@ Fetch writes `assets/ID-RES/model.gltf` with its textures. Search, fetch and con
 - `asset` is relative to the scene file's folder; add `#node` to use one node of a file.
 - `model` (the op) reports bounds, node names, triangles and materials; use bounds to choose `scale` and to sit the model on the ground (its base is its local origin).
 - Models can have a `rotation` quaternion, a `body` (convex hull collision) or animation tracks.
-- Limits: 256 MiB of models per scene; glTF 2.0 static meshes with PBR textures and alpha masks.
+- Limits: 256 MiB of models per scene; glTF 2.0 meshes with PBR textures and alpha masks. Skinned and node-animated files keep their clips (up to 1024 joints); play them with the entity field `clips` (see rylvo-camera-animation).
 
 ## Tips
 - Inspect first, then scale: many assets are authored in metres but some are huge or tiny.

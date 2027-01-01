@@ -144,7 +144,7 @@ Entity entity(const Json &j, const std::string &path) {
   if (kind == "model") {
     fields(j,
            {"kind", "position", "velocity", "scale", "color", "asset", "yaw", "rotation",
-            "angular_velocity", "body"},
+            "angular_velocity", "body", "clips"},
            path);
     const auto &a = need(j, "asset", path);
     if (!a.is_string() || a.get_ref<const std::string &>().empty() ||
@@ -170,7 +170,43 @@ Entity entity(const Json &j, const std::string &path) {
            number(j, "yaw", 0, -360, 360, path),
            rotation ? quaternion(*rotation, join(path, "rotation")) : Quat{},
            vec(j, "angular_velocity", {}, -100, 100, path),
-           body(j, path)};
+           body(j, path),
+           false,
+           {}};
+  if (auto list = optional(j, "clips")) {
+    auto where = join(path, "clips");
+    if (!list->is_array() || list->size() > 8)
+      bad(where, "expected up to 8 clip layers");
+    for (size_t i = 0; i < list->size(); ++i) {
+      auto at = where + "[" + std::to_string(i) + "]";
+      const auto &c = (*list)[i];
+      fields(c,
+             {"name", "speed", "offset", "weight", "start", "end", "fade_in", "fade_out", "loop"},
+             at);
+      ClipPlayback p;
+      const auto &name = need(c, "name", at);
+      if (!name.is_string() || name.get_ref<const std::string &>().empty())
+        bad(join(at, "name"), "expected clip name");
+      p.name = name.get<std::string>();
+      p.speed = number(c, "speed", 1, -10, 10, at);
+      p.offset = number(c, "offset", 0, 0, 86400, at);
+      p.weight = number(c, "weight", 1, 0, 1, at);
+      p.start = number(c, "start", 0, 0, 86400, at);
+      p.fadeIn = number(c, "fade_in", 0, 0, 600, at);
+      p.fadeOut = number(c, "fade_out", 0, 0, 600, at);
+      if (auto end = optional(c, "end")) {
+        p.end = number(*end, 0, 86400, join(at, "end"));
+        if (*p.end <= p.start)
+          bad(join(at, "end"), "must be after start");
+      }
+      if (auto loop = optional(c, "loop")) {
+        if (!loop->is_boolean())
+          bad(join(at, "loop"), "expected true or false");
+        p.loop = loop->get<bool>();
+      }
+      e.clips.push_back(p);
+    }
+  }
   if (!e.body && j.contains("angular_velocity"))
     bad(join(path, "angular_velocity"), "only bodies spin; add a body");
   return e;
@@ -445,6 +481,18 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
         throw Error("limit", path + ".asset: scene models exceed 256 MiB");
       w.models.emplace(e.asset, std::move(model));
     }
+    if (kind == "model")
+      for (size_t i = 0; i < e.clips.size(); ++i) {
+        const auto &model = *w.models.at(e.asset);
+        if (model.clip(e.clips[i].name) >= 0)
+          continue;
+        std::string names;
+        for (const auto &c : model.clips)
+          names += (names.empty() ? "" : ", ") + c.name;
+        bad(path + ".clips[" + std::to_string(i) + "].name",
+            "unknown clip '" + e.clips[i].name + "'; " +
+                (names.empty() ? "the model has no animations" : "the model has: " + names));
+      }
     if ((kind == "island" || kind == "woodland") && ++islands > 48)
       throw Error("limit", path + ": at most 48 islands and woodlands");
   }
@@ -527,6 +575,18 @@ Json World::snapshot(const fs::path &output) const {
         b["density"] = e.body->density;
       objects[id]["body"] = b;
       objects[id]["angular_velocity"] = e.spin;
+    }
+    if (!e.clips.empty()) {
+      auto list = Json::array();
+      for (const auto &c : e.clips) {
+        Json item = {{"name", c.name},        {"speed", c.speed}, {"offset", c.offset},
+                     {"weight", c.weight},    {"start", c.start}, {"fade_in", c.fadeIn},
+                     {"fade_out", c.fadeOut}, {"loop", c.loop}};
+        if (c.end)
+          item["end"] = *c.end;
+        list.push_back(item);
+      }
+      objects[id]["clips"] = list;
     }
     if (e.kind == "model") {
       fs::path path(e.asset);
