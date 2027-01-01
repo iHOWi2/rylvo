@@ -12,6 +12,8 @@ function(header name url sha)
        TLS_VERIFY ON EXPECTED_HASH SHA256=${sha} TIMEOUT 90)
 endfunction()
 
+header(cgltf.h jkuhlmann/cgltf/v1.15/cgltf.h
+  e378a21c084bf1f288bb799de827bb26906efb024255f1ecf1705ea13f11c6ec)
 header(nlohmann/json.hpp nlohmann/json/v3.12.0/single_include/nlohmann/json.hpp
   aaf127c04cb31c406e5b04a63f1ae89369fccde6d8fa7cdda1ed4f32dfc5de63)
 header(stb_image.h nothings/stb/6b5799bae8a1fe3792691ef4b72ae26434c3e799/stb_image.h

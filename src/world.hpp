@@ -1,5 +1,7 @@
 #pragma once
 #include <cmath>
+#include <filesystem>
+#include <memory>
 #include <map>
 #include <nlohmann/json.hpp>
 #include <string>
@@ -17,15 +19,22 @@ struct Entity {
   std::string kind;
   Vec position, velocity, color;
   float scale;
+  std::string asset;
+  float yaw;
 };
+struct Model;
+Json catalog();
 struct World {
   Vec camera;
   float yaw, sun, daylight, fov;
   int seed, tick;
   bool landscape;
   std::map<std::string, Entity> entities;
-  static World parse(const Json &j);
-  Json snapshot() const;
+  std::filesystem::path folder;
+  std::map<std::string, std::shared_ptr<const Model>> models;
+  static World parse(const Json &j, const std::filesystem::path &folder,
+                     const World *cache = nullptr);
+  Json snapshot(const std::filesystem::path &output = {}) const;
   void step(int frames);
 };
 int integer(const Json &value, int lo, int hi);

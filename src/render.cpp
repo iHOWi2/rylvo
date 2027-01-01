@@ -257,12 +257,26 @@ void Renderer::frame(const World &world, int w, int h) {
   Vec origin{4 * std::round(world.camera.x / 4), 0, 4 * std::round(world.camera.z / 4)};
   bool updateShadow = lastTick < 0 || origin.x != shadowEye.x || origin.z != shadowEye.z ||
                       world.sun != shadowSun || world.daylight != shadowDaylight;
-  if (lastTick < 0)
+  if (lastTick < 0) {
+    syncModels(world);
+    if (!models.empty() && !modelProgram) {
+      modelShadow = program(shaders::model, shaders::modelDepth);
+      modelProgram = program(shaders::model, shaders::modelSurface);
+      for (auto p : {modelProgram, modelShadow}) {
+        glUseProgram(p);
+        glUniform1i(glGetUniformLocation(p, "shadowMap"), 6);
+        glUniform1i(glGetUniformLocation(p, "albedo"), 7);
+        glUniform1i(glGetUniformLocation(p, "normalMap"), 8);
+        glUniform1i(glGetUniformLocation(p, "metalRough"), 9);
+        glUniform1i(glGetUniformLocation(p, "coverage"), samples > 1);
+      }
+    }
     scenery.upload(world, false);
+  }
   if (lastTick < 0 || (actors.vertices && lastTick != world.tick))
     actors.upload(world, true);
   checkGL("upload");
-  updateShadow |= actors.vertices > 0 && lastTick != world.tick;
+  updateShadow |= (actors.vertices > 0 || movingModels) && lastTick != world.tick;
   float aspect = float(w) / h;
   bool updateMirror = updateShadow || mirror.width != w / 2 || mirror.height != h / 2 ||
                       reflectedYaw != world.yaw || reflectedFov != world.fov ||
@@ -270,8 +284,9 @@ void Renderer::frame(const World &world, int w, int h) {
                       reflectedEye.y != world.camera.y || reflectedEye.z != world.camera.z;
   float angle = world.yaw * .017453293f;
   float focal = 1.f / std::tan(world.fov * .008726646f);
-  for (auto p : {mesh, sky, shadow, reflection}) {
-    if ((p == shadow && !updateShadow) || (p == reflection && !updateMirror))
+  for (auto p : {mesh, sky, shadow, reflection, modelProgram, modelShadow}) {
+    if (!p || ((p == modelProgram || p == modelShadow) && models.empty()) ||
+        ((p == shadow || p == modelShadow) && !updateShadow) || (p == reflection && !updateMirror))
       continue;
     glUseProgram(p);
     glUniform1f(glGetUniformLocation(p, "aspect"), aspect);
@@ -292,6 +307,7 @@ void Renderer::frame(const World &world, int w, int h) {
     glPolygonOffset(1.5f, 2.f);
     scenery.cast();
     actors.cast();
+    drawModels(world, aspect, focal, 0);
     glDisable(GL_POLYGON_OFFSET_FILL);
     checkGL("shadow");
     shadowEye = origin;
@@ -304,6 +320,7 @@ void Renderer::frame(const World &world, int w, int h) {
     glUniform1f(glGetUniformLocation(p, "mirror"), flip);
     visibleTriangles = actors.draw(world, aspect, focal, flip);
     visibleTriangles += scenery.draw(world, aspect, focal, flip);
+    visibleTriangles += drawModels(world, aspect, focal, flip);
   };
   if (updateMirror) {
     mirror.bind(w / 2, h / 2);
@@ -383,7 +400,10 @@ Json Renderer::capture(const World &world, int w, int h, const std::string &file
                 {"width", w},
                 {"height", h},
                 {"samples", samples},
-                {"triangles", (scenery.vertices + actors.vertices) / 3},
+                {"triangles", (scenery.vertices + actors.vertices) / 3 + modelTriangles},
+                {"unique_models", models.size()},
+                {"visible_instances", modelInstances},
+                {"model_draws", modelDraws},
                 {"submitted_triangles", visibleTriangles},
                 {"frames", repetitions},
                 {"mean_ms", ms}};

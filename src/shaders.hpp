@@ -179,6 +179,96 @@ void main(){
   pixel=vec4(mix(col,mist,fog),1.);
 }
 )glsl";
+constexpr auto model = R"glsl(
+layout(location=0) in vec3 position;
+layout(location=1) in vec3 normal;
+layout(location=2) in vec2 uv;
+layout(location=3) in vec4 placement;
+layout(location=4) in vec3 color;
+layout(location=5) in vec2 heading;
+uniform float mirror,aspect;
+uniform vec2 rotation;
+out vec3 point,N,tint;
+out vec2 tex;
+void main(){
+  mat2 turn=mat2(heading,vec2(-heading.y,heading.x));
+  point=position*placement.w;
+  point.xz=turn*point.xz;
+  point+=placement.xyz;
+  N=normal;
+  N.xz=turn*N.xz;
+  tint=color;
+  tex=uv;
+  if(mirror==0.){
+    gl_Position=vec4(lightSpace(point)*2.-1.,1.);
+  }else{
+    vec3 p=point-eye;
+    float d=dot(p.xz,vec2(rotation.y,-rotation.x));
+    gl_Position=vec4(dot(p.xz,rotation)*focal/aspect,(point.y*mirror-eye.y)*focal+.16*d,1.0004*d-.12,d);
+  }
+}
+)glsl";
+constexpr auto modelDepth = R"glsl(
+in vec2 tex;
+uniform vec4 base,material;
+uniform bvec3 maps;
+uniform sampler2D albedo;
+void main(){
+  if(material.w>=0. && base.a*(maps.x?texture(albedo,tex).a:1.)<material.w)discard;
+}
+)glsl";
+constexpr auto modelSurface = R"glsl(
+in vec3 point,N,tint;
+in vec2 tex;
+uniform vec4 base,material;
+uniform float mirror;
+uniform bool coverage;
+uniform bvec3 maps;
+uniform sampler2D albedo,normalMap,metalRough;
+out vec4 pixel;
+vec3 mapped(vec3 n){
+  vec3 a=dFdx(point),b=dFdy(point);
+  vec2 u=dFdx(tex),v=dFdy(tex);
+  vec3 x=cross(b,n),y=cross(n,a);
+  vec3 t=x*u.x+y*v.x,bt=x*u.y+y*v.y;
+  float inv=inversesqrt(max(1.e-24,max(dot(t,t),dot(bt,bt))));
+  vec3 detail=texture(normalMap,tex).xyz*2.-1.;
+  return normalize(n*detail.z+(t*detail.x+bt*detail.y)*inv*material.z);
+}
+void main(){
+  vec4 sampleColor=maps.x?texture(albedo,tex):vec4(1.);
+  vec3 n=normalize(N);
+  if(maps.y && mirror>0.)n=mapped(n);
+  vec2 rm=material.xy*(maps.z?texture(metalRough,tex).gb:vec2(1.));
+  float alpha=sampleColor.a*base.a;
+  float mask=1.;
+  if(material.w>=0. && coverage && mirror>0.){
+    mask=clamp(.5+(alpha-material.w)/max(fwidth(alpha),.01),0.,1.);
+  }else if(alpha<material.w)discard;
+  if((mirror<0. && point.y<0.) || mask==0.)discard;
+  vec3 color=pow(sampleColor.rgb,vec3(2.2))*base.rgb*tint;
+  vec3 v=normalize(eye*vec3(1.,mirror,1.)-point);
+  vec3 l=normalize(vec3(sun,mix(.37,1.06,daylight),-1.));
+  vec3 h=normalize(l+v);
+  float nl=max(dot(n,l),0.), nv=max(.001,dot(n,v));
+  float rough=clamp(rm.x,.09,1.),a2=rough*rough*rough*rough;
+  float nh=max(dot(n,h),0.),q=nh*nh*(a2-1.)+1.;
+  float k=(rough+1.)*(rough+1.)*.125;
+  float spec=.25*a2/(q*q*mix(nv,1.,k)*mix(nl,1.,k));
+  vec3 f0=mix(vec3(.04),color,rm.y);
+  vec3 f=f0+(1.-f0)*pow(1.-clamp(dot(v,h),0.,1.),5.);
+  vec3 diffuse=color*(1.-rm.y);
+  vec3 direct=mix(vec3(1.57,.91,.45),vec3(1.4,1.33,1.21),daylight)*nl*sunlight(point);
+  vec3 ambient=mix(vec3(.11,.095,.075),vec3(.4,.51,.69),n.y*.5+.5);
+  vec3 env=mix(vec3(.12,.14,.11),vec3(.73,.84,1.),smoothstep(-.32,.4,reflect(-v,n).y));
+  vec3 lit=ambient*diffuse+env*f0*(1.-.52*rough)+direct*(diffuse*(1.-f)+spec*f);
+  vec3 col=pow(max(lit,vec3(0.)),vec3(1./2.2));
+  col/=1.+max(col-.67,vec3(0.))*.78;
+  float fog=1.-exp(-max(length(eye.xz-point.xz)-13.,0.)*.0073);
+  vec3 mist=mix(vec3(.67,.72,.81),vec3(.856,.897,.927),daylight);
+  pixel=vec4(mix(col*(mirror<0.?.84:1.),mist,fog),mask);
+}
+)glsl";
 constexpr auto fullscreen = R"glsl(
 out vec2 uv;
 void main(){

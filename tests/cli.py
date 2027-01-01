@@ -1,10 +1,12 @@
 """Exercise the public agent protocol with no Python packages."""
 import json
+import os
 from pathlib import Path
 import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 
 exe, scene = map(lambda p: str(Path(p).resolve()), sys.argv[1:3])
 with tempfile.TemporaryDirectory() as tmp:
@@ -78,3 +80,97 @@ with tempfile.TemporaryDirectory() as tmp:
     bad = subprocess.run([exe, 'step', scene, '-1', 'bad.json'], cwd=tmp, capture_output=True)
     assert bad.returncode and not json.loads(bad.stdout)['ok']
     assert not (Path(tmp) / 'bad.json').exists()
+
+    def cli(*args, ok=True):
+        run = subprocess.run([exe, *args], capture_output=True, cwd=tmp, text=True, timeout=30,
+                             env=dict(os.environ, XDG_CACHE_HOME=tmp))
+        reply = json.loads(run.stdout)
+        assert (run.returncode == 0) == reply['ok'] == ok, (reply, run.stderr)
+        return reply.get('result')
+
+    # Exercise the optional helper offline, including paths/queries containing spaces.
+    cache = Path(tmp) / 'rylvo'
+    cache.mkdir()
+    (cache / 'models.json').write_text(json.dumps({'pine': {'name': 'Pine tree'}}))
+    assert cli('assets', 'search', 'pine tree')['total'] == 1
+    assert 'pine' in cli('assets', 'list')
+
+    # One triangle, translated by a parent, with no normals or indices.
+    data = struct.pack('<9f', -0.6, 0, 0, 0.6, 0, 0, 0, 1.4, 0)
+    gltf = {'asset': {'version': '2.0'}, 'scene': 0, 'scenes': [{'nodes': [0]}],
+            'nodes': [{'children': [1], 'translation': [0, 1, 0]}, {'name': 'Flag', 'mesh': 0}],
+            'buffers': [{'byteLength': len(data)}],
+            'bufferViews': [{'buffer': 0, 'byteLength': len(data)}],
+            'accessors': [{'bufferView': 0, 'componentType': 5126, 'count': 3, 'type': 'VEC3'}],
+            'meshes': [{'primitives': [{'attributes': {'POSITION': 0}}]}]}
+    header = json.dumps(gltf).encode()
+    header += b' ' * (-len(header) % 4)
+    binary = struct.pack('<4sIII4s', b'glTF', 2, 28+len(header)+len(data), len(header), b'JSON')
+    binary += header + struct.pack('<I4s', len(data), b'BIN\0') + data
+    (Path(tmp) / 'flag.glb').write_bytes(binary)
+    info = cli('assets', 'inspect', 'flag.glb#1')
+    assert info['triangles'] == 1 and info['min'][1] == 1 and info['nodes'][0]['name'] == 'Flag'
+    cli('assets', 'inspect', 'flag.glb#3', ok=False)
+    gltf['buffers'][0]['uri'] = 'flag%20mesh.bin'
+    model = Path(tmp) / 'flag.gltf'
+    model.write_text(json.dumps(gltf))
+    cli('assets', 'inspect', 'flag.gltf', ok=False)
+    dependency = Path(tmp) / 'flag mesh.bin'
+    dependency.write_bytes(data)
+    assert cli('assets', 'inspect', 'flag.gltf') == info
+    # A cutout texture and UVs exercise the native PNG/material rendering path.
+    def chunk(kind, payload):
+        return struct.pack('>I', len(payload)) + kind + payload + struct.pack(
+            '>I', zlib.crc32(kind + payload) & 0xffffffff)
+
+    pixels = bytes([255, 220, 150, 255, 80, 180, 90, 0])
+    png = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>2I5B', 2, 2, 8, 6, 0, 0, 0))
+    png += chunk(b'IDAT', zlib.compress((b'\0' + pixels) * 2)) + chunk(b'IEND', b'')
+    (Path(tmp) / 'flag-albedo.png').write_bytes(png)
+    data += struct.pack('<6f', 0, 0, 1, 0, 0.5, 1)
+    dependency.write_bytes(data)
+    gltf['buffers'][0]['byteLength'] = len(data)
+    gltf['bufferViews'].append({'buffer': 0, 'byteOffset': 36, 'byteLength': 24})
+    gltf['accessors'].append({'bufferView': 1, 'componentType': 5126, 'count': 3, 'type': 'VEC2'})
+    gltf['images'] = [{'uri': 'flag-albedo.png'}]
+    gltf['textures'] = [{'source': 0}]
+    gltf['materials'] = [{'alphaMode': 'MASK', 'doubleSided': True,
+                          'pbrMetallicRoughness': {'baseColorTexture': {'index': 0}, 'metallicFactor': 0}}]
+    primitive = gltf['meshes'][0]['primitives'][0]
+    primitive['attributes']['TEXCOORD_0'] = 1
+    primitive['material'] = 0
+    model.write_text(json.dumps(gltf))
+    assert cli('assets', 'inspect', 'flag.gltf')['textures'] == 1
+    out = Path(tmp) / 'nested'
+    out.mkdir()
+    (Path(tmp) / 'empty.json').write_text('{"camera":[0,2,0],"landscape":false,"entities":{}}')
+    cli('place', 'empty.json', 'flag', 'flag.gltf', '0', '0', '-4', '1', '0', 'nested/map.json')
+    assert cli('inspect', 'nested/map.json', 'flag')['asset'] == '../flag.gltf'
+    with subprocess.Popen([exe, 'serve', 'nested/map.json'], cwd=tmp, text=True,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        original = request('inspect', id='flag')
+        request('place', False, id='flag', entity=dict(original, asset='missing.glb'))
+        assert request('inspect', id='flag') == original
+        request('place', id='second', entity=dict(original, position=[1, 0, -4]))
+        assert len(request('assets')['models']) == 1
+        if '--gpu' in sys.argv:
+            def draw():
+                stats = request('render', file='flag.png', width=256, height=144)
+                return stats, (Path(tmp) / 'flag.png').read_bytes()
+
+            stats, start = draw()
+            assert stats['visible_instances'] == 2 and stats['model_draws'] == 1
+            request('patch', data={'entities': {'second': {'position': [1, 0, 4]}}})
+            stats, single = draw()
+            assert stats['submitted_triangles'] == 1 and single != start
+            request('patch', data={'entities': {'flag': {'color': [1, 0, 0]}}})
+            assert draw()[1] != single
+        dependency.write_bytes(b'bad')
+        request('reload', False)
+        assert len(request('assets')['models']) == 1
+        dependency.write_bytes(data)
+        request('reload')
+        request('place', id='flag', entity={'kind': 'pine', 'position': [0, 0, -2]})
+        assert 'asset' not in request('inspect', id='flag')
+        proc.stdin.close()
+        assert proc.wait(timeout=10) == 0

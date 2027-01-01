@@ -27,6 +27,27 @@ class Renderer {
     int draw(const World &world, float aspect, float focal, float flip);
     void cast() const;
   } scenery, actors;
+  struct ModelBatch {
+    std::shared_ptr<const Model> model;
+    GLuint vao{}, buffers[3]{};
+    std::vector<GLuint> textures;
+    struct Instance {
+      Vec position;
+      float scale;
+      Vec color;
+      float cosine, sine;
+    };
+    std::vector<Instance> visible;
+    ~ModelBatch();
+    void upload(std::shared_ptr<const Model> data);
+    void draw(GLuint program, bool depth);
+  };
+  std::map<std::string, ModelBatch> models;
+  GLuint modelProgram{}, modelShadow{};
+  bool movingModels{};
+  int modelTriangles{}, modelDraws{}, modelInstances{};
+  void syncModels(const World &world);
+  int drawModels(const World &world, float aspect, float focal, float flip);
   GLuint mesh, sky, shadow, reflection, shadowFbo{};
   int visibleTriangles{};
   Vec shadowEye;

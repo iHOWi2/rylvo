@@ -2,17 +2,17 @@
 <h1 align="center">Rylvo</h1>
 <p align="center">A small 3D game engine for scripts and AI agents · C++20 · MIT</p>
 
-![Tarn, rendered on Android with Rylvo](assets/tarn.svg)
+![Jetty, rendered on Android with Rylvo](assets/jetty.svg)
 
 **[Быстрый старт на русском](docs/ru.md)** · [Agent protocol](docs/protocol.md) · [Builds](https://github.com/iHOWi2/rylvo/actions)
 
 Run a scene from the shell, change it with JSON, step time at 60 Hz and capture a PNG. `serve` keeps the scene and renderer alive across requests. No model, editor or network service is required at runtime.
 
-Explore [Tarn](examples/tarn.json), a daylight alpine lake, or [Cove](examples/cove.json), a sunrise scene with a moving sailboat. Rylvo 0.2 generates mountains, conifer forests and rocky shores from a seed. The renderer combines textured terrain, atmospheric haze, local shadows, animated water and half-resolution planar reflections. It uses up to 4× MSAA with alpha-to-coverage for foliage.
+Explore [Tarn](examples/tarn.json), a daylight alpine lake, [Cove](examples/cove.json), a sunrise scene with a moving sailboat, or [Jetty](examples/jetty.json), with imported CC0 models. Rylvo 0.3 adds a Poly Haven asset catalog, static glTF/GLB loading and Blender-assisted conversion. The renderer combines textured terrain, atmospheric haze, local shadows, animated water and half-resolution planar reflections. It uses up to 4× MSAA with alpha-to-coverage for foliage, shared model resources and GPU instancing.
 
 ![Cove, rendered on Android with Rylvo](assets/cove.svg)
 
-This is an early prototype. Motion is constant velocity; there is no collision solver, asset importer or Android app yet.
+This is an early prototype. Motion is constant velocity; there is no collision solver, skeletal animation or Android app yet. The catalog is CLI-based, not a graphical store.
 
 ## Build
 
@@ -48,20 +48,37 @@ JSONL
 
 Change the light and lens with `{"op":"patch","data":{"daylight":1,"fov":34}}`. Camera and lighting patches reuse the existing geometry. See the [protocol](docs/protocol.md) for ranges, entity types and benchmark methodology.
 
-Test with `python3 tests/cli.py build/rylvo examples/cove.json`. Add `--gpu` to exercise scene changes, cached reflections, target resizing and PNG output. Both previews are downsampled from 2560×1440 Android captures on a Mali-G57 MC2.
+Test with `python3 tests/cli.py build/rylvo examples/cove.json`. Add `--gpu` to exercise scene changes, cached reflections, target resizing, imported models, instancing and PNG output. Previews are downsampled from 2560×1440 Android captures on a Mali-G57 MC2.
+
+## Assets and Blender
+
+Local glTF/GLB loading needs no Python or Blender. Online search/download and conversion use the optional **Python 3.9+** standard-library helper installed beside the executable; conversion also needs **Blender 4.3+** on `PATH` (or the `BLENDER` environment variable).
+
+```sh
+./build/rylvo assets list
+./build/rylvo assets search "wooden pier" 5
+./build/rylvo assets fetch modular_wooden_pier out/store
+./build/rylvo assets fetch fern_02 out/store
+./build/rylvo render examples/jetty.json out/jetty.png 1920 1080
+./build/rylvo assets inspect 'out/store/modular_wooden_pier-1k/model.gltf#2'
+```
+
+The online library is [Poly Haven](https://polyhaven.com/), with CC0 models and verified, reusable offline packages. Downloads are opt-in and are not bundled with the repository. For `.blend`, FBX, OBJ, STL, PLY and USD-family files, use `rylvo assets convert source.blend new.glb`, then place the GLB in a scene. See [asset tooling](docs/assets.md) for placement, conversion requirements, Termux paths and format limitations.
 
 ## Android performance
 
-Rylvo 0.2.1 on a TECNO KJ6 (Mali-G57 MC2), with 4× MSAA. Each cell is a separate 300-frame run. These are offscreen averages, excluding display, pixel readback and PNG encoding. Results vary with device temperature and camera position.
+Rylvo 0.3.0 on a TECNO KJ6 (Mali-G57 MC2), with 4× MSAA. Each cell is a separate 300-frame run. These are offscreen averages, excluding display, pixel readback and PNG encoding. Results vary with device temperature and camera position; cross-version comparisons require matched conditions. Targets are 60 fps at 720p and 30 fps at 1080p, not guarantees.
 
 | Scene | Camera | 1280×720 | 1920×1080 |
 | --- | --- | ---: | ---: |
-| Tarn | Fixed | 13.15 ms (76.0 fps) | 25.46 ms (39.3 fps) |
-| Tarn | Sweep | 17.11 ms (58.4 fps) | 28.67 ms (34.9 fps) |
-| Cove | Fixed | 12.48 ms (80.1 fps) | 21.43 ms (46.7 fps) |
-| Cove | Sweep | 12.86 ms (77.8 fps) | 20.00 ms (50.0 fps) |
+| Jetty | Fixed | 18.34 ms (54.5 fps) | 33.83 ms (29.6 fps) |
+| Jetty | Sweep | 20.61 ms (48.5 fps) | 35.30 ms (28.3 fps) |
+| Tarn | Fixed | 13.39 ms (74.7 fps) | 26.18 ms (38.2 fps) |
+| Tarn | Sweep | 17.05 ms (58.6 fps) | 30.52 ms (32.8 fps) |
+| Cove | Fixed | 17.12 ms (58.4 fps) | 24.81 ms (40.3 fps) |
+| Cove | Sweep | 16.84 ms (59.4 fps) | 24.73 ms (40.4 fps) |
 
-Water moves in both scenes. With a fixed view, Tarn reuses its reflection and shadow map; Cove updates both every frame as the boat moves. The sweep moves the camera ±2.5 units along X and pans ±12° in one cycle. To compare the modes, send these requests to `./build/rylvo serve examples/tarn.json`:
+Jetty has three imported instances, two unique models and three main-pass model draws; its full scene contains 178,554 triangles, with 94,438 submitted in the fixed view. It does not yet meet the phone's 60/30 fps targets. Water moves in every scene. With a fixed view, Tarn and Jetty reuse their reflection and shadow map; Cove updates both every frame as the boat moves. The sweep moves the camera ±2.5 units along X and pans ±12° in one cycle. To compare the modes, send these requests to `./build/rylvo serve examples/tarn.json`:
 
 ```jsonl
 {"op":"bench","frames":300,"width":1280,"height":720}
@@ -70,6 +87,8 @@ Water moves in both scenes. With a fixed view, Tarn reuses its reflection and sh
 
 ## Credits
 
-Rylvo code is [MIT licensed](LICENSE). Third-party sources are fetched into the build directory and retain their own licenses: [nlohmann/json](https://github.com/nlohmann/json) (MIT), [stb_image and stb_image_write](https://github.com/nothings/stb) (MIT or public domain), [GLFW](https://www.glfw.org/) (zlib), [glad](https://github.com/Dav1dde/glad) (MIT and Khronos notices), [EGL headers](https://github.com/KhronosGroup/EGL-Registry) (Khronos). See [dependency pins](cmake/dependencies.cmake).
+Rylvo code is [MIT licensed](LICENSE). Third-party sources are fetched into the build directory and retain their own licenses: [cgltf](https://github.com/jkuhlmann/cgltf) (MIT), [nlohmann/json](https://github.com/nlohmann/json) (MIT), [stb_image and stb_image_write](https://github.com/nothings/stb) (MIT or public domain), [GLFW](https://www.glfw.org/) (zlib), [glad](https://github.com/Dav1dde/glad) (MIT and Khronos notices), [EGL headers](https://github.com/KhronosGroup/EGL-Registry) (Khronos). See [dependency pins](cmake/dependencies.cmake).
 
 Embedded JPEGs are adapted from [Poly Haven](https://polyhaven.com/license) (CC0): [Kloppenheim 06 Pure Sky](https://polyhaven.com/a/kloppenheim_06_puresky) by Greg Zaal and Jarod Guest, and [Mossy Rock](https://polyhaven.com/a/mossy_rock) and [Aerial Grass Rock](https://polyhaven.com/a/aerial_grass_rock) by Rob Tuytel. The engine generates the pine atlas at startup.
+
+Jetty uses [Modular Wooden Pier](https://polyhaven.com/a/modular_wooden_pier) and [Fern 02](https://polyhaven.com/a/fern_02), downloaded separately from Poly Haven under CC0. Online access follows [Poly Haven's API guidelines](https://polyhaven.com/our-api).

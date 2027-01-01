@@ -1,6 +1,6 @@
-# Rylvo 0.2 · local agent protocol
+# Rylvo 0.3 · local agent protocol
 
-`rylvo serve SCENE` reads UTF-8 JSON objects from stdin until EOF. One line in, one line out, in order. The renderer is initialized on first capture. Paths are relative to the process working directory. `save` and `render` write to the given path, replacing an existing file; use a dedicated output directory.
+`rylvo serve SCENE` reads UTF-8 JSON objects from stdin until EOF. One line in, one line out, in order. The renderer is initialized on first capture. Output paths are relative to the process working directory; model paths are relative to the original scene directory. `save` and `render` write to the given path, replacing an existing file; use a dedicated output directory.
 
 Success: `{"ok":true,"result":...}`. Failure: `{"ok":false,"error":"..."}`. A malformed request does not terminate the session. One-shot CLI errors also have a nonzero exit status.
 
@@ -12,6 +12,10 @@ Success: `{"ok":true,"result":...}`. Failure: `{"ok":false,"error":"..."}`. A ma
 | `save` | `file` | session only | Tick and entity count |
 | `render` | `file`, optional `width`, `height` | `render SCENE PNG [W H]` | File, renderer and frame statistics |
 | `bench` | `frames` (1–3600), optional `width`, `height`, `sweep` | `bench SCENE FRAMES [W H]` | Renderer and timing statistics |
+| `assets` | none | `assets list` (built-ins only) | Built-in catalog and loaded model information |
+| `model` | `file` (scene-relative, optional `#N`) | `assets inspect FILE` (working-directory-relative) | Model bounds, counts, bytes and node list |
+| `place` | `id`, complete `entity` | `place SCENE ID KIND_OR_FILE X Y Z SCALE YAW OUT` | Tick and entity count |
+| `reload` | none | session only | Reread models; tick and entity count |
 
 `patch` applies JSON Merge Patch to a copy of the current snapshot, then validates before committing. Arrays replace whole arrays. Use `null` to remove an entity. Example:
 
@@ -32,12 +36,15 @@ Success: `{"ok":true,"result":...}`. Failure: `{"ok":false,"error":"..."}`. A ma
 - `entities`: required object, up to 512 names of 1–64 bytes each. Each has a `kind` (`box`, `pine`, `rock`, `tower`, `boat`, `island`, `woodland`), required `position` (XYZ ±10,000), optional `scale` (0.01–100), `velocity` (XYZ units/s ±100 per axis) and `color` (RGB multipliers 0–1). Up to 48 `island` and `woodland` entities combined. A woodland generates a steep wooded hill with a rocky shoreline; `scale` approximates its radius.
 - The simulation integrates constant velocity. A step outside the world bounds is rejected. There are no collisions yet.
 
+`kind:"model"` additionally requires `asset`, a scene-relative or absolute glTF/GLB reference, optionally suffixed with `#N` to select a node/subtree. It accepts `yaw` (−360° to 360°, default 0), as well as the common position/scale/color/velocity fields. Saving rebases relative references to the output scene directory. Repeated references share resources. `place` replaces an entire entity; `patch` merges fields. Both preserve cached models; use `reload` after editing asset files. Failed operations retain the old scene. See [asset tooling](assets.md) for download, Blender conversion and format limits. Network and conversion commands are one-shot CLI helpers, not JSONL operations.
+
 ## Measurements
 
 Default output is 1280×720. Each dimension is 16–4096 pixels, up to 8,388,608 pixels total, subject to GPU limits.
 
 - `triangles`: total scene geometry. `submitted_triangles`: main-pass triangles after horizontal and vertical frustum culling on the last frame. Both exclude the fullscreen triangle and extra passes for shadows and reflections.
 - `samples`: main framebuffer sample count (up to 4). Foliage uses alpha-to-coverage with MSAA.
+- `unique_models`: loaded asset references, including selected nodes. `visible_instances` and `model_draws`: main-pass imported-model instances and material draw calls on the last frame; procedural geometry and extra passes are excluded.
 - `bench` steps a copy of the scene, leaving the session unchanged. `mean_ms` is elapsed wall time per offscreen frame after one warm-up frame. The renderer waits for GPU completion after warm-up, every eight frames and at the end. It excludes readback, PNG encoding and presentation. `1000 / mean_ms` is offscreen throughput.
 - The default camera is fixed. In `serve`, send `{"op":"bench","frames":300,"width":1280,"height":720,"sweep":true}` to move the camera through one sine cycle over the measured frames. X varies by ±2.5 world units and yaw by ±12° about the original pose. `sweep` in the result identifies the mode.
 - Water animates every tick. With a fixed camera and static geometry, Tarn reuses its shadow map and planar reflection. Cove updates both as its boat moves. Camera and lighting patches reuse scene geometry.

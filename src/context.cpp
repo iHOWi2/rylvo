@@ -68,6 +68,9 @@ Context::Context(bool visible) {
           [](const char *name) { return reinterpret_cast<GLADapiproc>(dlsym(gles, name)); }))
     throw std::runtime_error("cannot load GLES3");
   invalidate = symbol<decltype(invalidate)>(gles, "glInvalidateFramebuffer");
+  // Desktop GLAD only loads these at GL 3.3 / 3.1. Both are core in ES 3.0.
+  glVertexAttribDivisor = symbol<PFNGLVERTEXATTRIBDIVISORPROC>(gles, "glVertexAttribDivisor");
+  glDrawElementsInstanced = symbol<PFNGLDRAWELEMENTSINSTANCEDPROC>(gles, "glDrawElementsInstanced");
   GLint extensions = 0;
   glGetIntegerv(GL_NUM_EXTENSIONS, &extensions);
   for (int i = 0; i < extensions; i++) {
