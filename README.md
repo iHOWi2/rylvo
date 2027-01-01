@@ -52,14 +52,21 @@ Test with `python3 tests/cli.py build/rylvo examples/cove.json`. Add `--gpu` to 
 
 ## Android performance
 
-One 300-frame run per scene and resolution on a TECNO KJ6 (Mali-G57 MC2), with 4× MSAA and a fixed camera. These are offscreen averages, excluding display, pixel readback and PNG encoding. Results vary with device temperature and camera position.
+Rylvo 0.2.1 on a TECNO KJ6 (Mali-G57 MC2), with 4× MSAA. Each cell is a separate 300-frame run. These are offscreen averages, excluding display, pixel readback and PNG encoding. Results vary with device temperature and camera position.
 
-| Scene | 1280×720 | 1920×1080 | Main pass / total triangles |
-| --- | ---: | ---: | ---: |
-| Tarn | 15.06 ms (66.4 fps) | 29.74 ms (33.6 fps) | 60,416 / 150,470 |
-| Cove | 16.11 ms (62.1 fps) | 24.88 ms (40.2 fps) | 53,421 / 114,349 |
+| Scene | Camera | 1280×720 | 1920×1080 |
+| --- | --- | ---: | ---: |
+| Tarn | Fixed | 13.15 ms (76.0 fps) | 25.46 ms (39.3 fps) |
+| Tarn | Sweep | 17.11 ms (58.4 fps) | 28.67 ms (34.9 fps) |
+| Cove | Fixed | 12.48 ms (80.1 fps) | 21.43 ms (46.7 fps) |
+| Cove | Sweep | 12.86 ms (77.8 fps) | 20.00 ms (50.0 fps) |
 
-Water moves in both scenes. Tarn reuses its reflection and shadow map; Cove updates both every frame as the boat moves. To repeat the test, run `./build/rylvo bench examples/tarn.json 300 1920 1080` and substitute the scene and resolution from the table.
+Water moves in both scenes. With a fixed view, Tarn reuses its reflection and shadow map; Cove updates both every frame as the boat moves. The sweep moves the camera ±2.5 units along X and pans ±12° in one cycle. To compare the modes, send these requests to `./build/rylvo serve examples/tarn.json`:
+
+```jsonl
+{"op":"bench","frames":300,"width":1280,"height":720}
+{"op":"bench","frames":300,"width":1280,"height":720,"sweep":true}
+```
 
 ## Credits
 

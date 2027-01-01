@@ -19,8 +19,12 @@ class Renderer {
       GLint first, count;
     };
     std::vector<Chunk> chunks;
+    struct Draw {
+      int depth, first, count;
+    };
+    std::vector<Draw> visible;
     void upload(const World &world, bool moving);
-    int draw(const World &world, float halfWidth) const;
+    int draw(const World &world, float aspect, float focal, float flip);
     void cast() const;
   } scenery, actors;
   GLuint mesh, sky, shadow, reflection, shadowFbo{};
@@ -36,7 +40,8 @@ class Renderer {
 public:
   explicit Renderer(bool visible = false);
   void invalidate() { lastTick = -1; }
-  Json capture(const World &world, int w, int h, const std::string &file, int repetitions);
+  Json capture(const World &world, int w, int h, const std::string &file, int repetitions,
+               bool sweep);
 #ifndef __ANDROID__
   void play(World &world);
 #endif

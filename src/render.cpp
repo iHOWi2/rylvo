@@ -175,19 +175,21 @@ void Renderer::Batch::upload(const World &world, bool moving) {
   // Consecutive triangles on a ridge occupy a narrow arc. Include card widths
   // in both axes so turning the camera cannot clip a tree at a chunk boundary.
   chunks.clear();
-  constexpr int stride = 1536;
-  for (int i = 0; i < vertices; i += stride) {
-    int end = std::min(i + stride, vertices);
+  for (int i = 0; i < vertices;) {
+    int end = i < landscape ? std::min(i + 1536, landscape) : std::min(i + 288, vertices);
     Vec lo = data[i].p, hi = lo;
     for (int k = i; k < end; k++) {
       const auto &v = data[k];
       float w = v.u < 0 ? 0 : std::abs(v.v);
       lo.x = std::min(lo.x, v.p.x - w);
+      lo.y = std::min(lo.y, v.p.y);
       lo.z = std::min(lo.z, v.p.z - w);
       hi.x = std::max(hi.x, v.p.x + w);
+      hi.y = std::max(hi.y, v.p.y);
       hi.z = std::max(hi.z, v.p.z + w);
     }
     chunks.push_back({(hi + lo) * .5f, (hi - lo) * .5f, i, end - i});
+    i = end;
   }
   glBindVertexArray(vao);
   glBindBuffer(GL_ARRAY_BUFFER, vbo);
@@ -208,35 +210,43 @@ void Renderer::Batch::cast() const {
   glBindVertexArray(vao);
   glDrawArrays(GL_TRIANGLES, landscape, vertices - landscape);
 }
-int Renderer::Batch::draw(const World &world, float halfWidth) const {
+int Renderer::Batch::draw(const World &world, float aspect, float focal, float flip) {
   glBindVertexArray(vao);
   float angle = world.yaw * .017453293f;
   Vec right{std::cos(angle), 0, std::sin(angle)};
-  Vec forward = Vec{right.z, 0, -right.x} * halfWidth;
-  int first = 0, count = 0, total = 0;
-  // Static geometry ends with the local objects, then the nearest ridge.
-  // Submit those ranges before the distant mountains for better depth rejection.
-  for (auto it = chunks.rbegin(); it != chunks.rend(); ++it) {
-    const auto &chunk = *it;
+  Vec forward{right.z, 0, -right.x};
+  Vec edge = forward * (aspect / focal);
+  visible.clear();
+  int total = 0;
+  for (const auto &chunk : chunks) {
     Vec p = chunk.center - world.camera;
-    auto outside = [&](Vec n) {
+    auto farthest = [&](Vec n) {
       return p.x * n.x + p.z * n.z + chunk.extent.x * std::abs(n.x) +
-                 chunk.extent.z * std::abs(n.z) <
-             0;
+             chunk.extent.z * std::abs(n.z);
     };
-    if (outside(forward + right) || outside(forward - right)) {
-      if (count)
-        glDrawArrays(GL_TRIANGLES, first, count);
-      count = 0;
+    if (farthest(edge + right) < 0 || farthest(edge - right) < 0)
       continue;
-    }
-    if (count >= 6144) {
+    // The mirror flips world Y before the eye offset. Both views use the same shifted horizon.
+    float y = flip * chunk.center.y - world.camera.y, height = farthest(forward) / focal;
+    if (y - chunk.extent.y > .84f * height || y + chunk.extent.y < -1.16f * height)
+      continue;
+    int depth = int((p.x * forward.x + p.z * forward.z) / 5);
+    visible.push_back({depth, chunk.first, chunk.count});
+    total += chunk.count;
+  }
+  // Coarse depth bins keep nearby occluders first without splitting every contiguous run.
+  std::sort(visible.begin(), visible.end(), [](const Draw &a, const Draw &b) {
+    return a.depth != b.depth ? a.depth < b.depth : a.first < b.first;
+  });
+  int first = 0, count = 0;
+  for (const auto &item : visible) {
+    if (count && item.first != first + count) {
       glDrawArrays(GL_TRIANGLES, first, count);
       count = 0;
     }
-    first = chunk.first;
-    count += chunk.count;
-    total += chunk.count;
+    if (!count)
+      first = item.first;
+    count += item.count;
   }
   if (count)
     glDrawArrays(GL_TRIANGLES, first, count);
@@ -292,9 +302,8 @@ void Renderer::frame(const World &world, int w, int h) {
     glUseProgram(p);
     glEnable(GL_DEPTH_TEST);
     glUniform1f(glGetUniformLocation(p, "mirror"), flip);
-    float halfWidth = aspect / focal;
-    visibleTriangles = actors.draw(world, halfWidth);
-    visibleTriangles += scenery.draw(world, halfWidth);
+    visibleTriangles = actors.draw(world, aspect, focal, flip);
+    visibleTriangles += scenery.draw(world, aspect, focal, flip);
   };
   if (updateMirror) {
     mirror.bind(w / 2, h / 2);
@@ -346,7 +355,8 @@ void Renderer::frame(const World &world, int w, int h) {
   checkGL("frame");
   lastTick = world.tick;
 }
-Json Renderer::capture(const World &world, int w, int h, const std::string &file, int repetitions) {
+Json Renderer::capture(const World &world, int w, int h, const std::string &file, int repetitions,
+                       bool sweep) {
   using clock = std::chrono::steady_clock;
   auto simulated = world;
   frame(world, w, h);
@@ -356,6 +366,11 @@ Json Renderer::capture(const World &world, int w, int h, const std::string &file
   for (int i = 0; i < repetitions; i++) {
     if (file.empty())
       simulated.step(1);
+    if (sweep) {
+      float travel = std::sin(6.2831853f * (i + 1) / repetitions);
+      simulated.yaw = world.yaw + 12 * travel;
+      simulated.camera.x = world.camera.x + 2.5f * travel;
+    }
     frame(simulated, w, h);
     // Limit outstanding offscreen work on drivers without a swapchain throttle.
     if ((i + 1) % 8 == 0)
@@ -372,6 +387,8 @@ Json Renderer::capture(const World &world, int w, int h, const std::string &file
                 {"submitted_triangles", visibleTriangles},
                 {"frames", repetitions},
                 {"mean_ms", ms}};
+  if (file.empty())
+    stats["sweep"] = sweep;
   if (!file.empty()) {
     std::vector<unsigned char> data(w * h * 4);
     glBindFramebuffer(GL_FRAMEBUFFER, image.fbo);

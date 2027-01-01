@@ -11,7 +11,7 @@ Success: `{"ok":true,"result":...}`. Failure: `{"ok":false,"error":"..."}`. A ma
 | `step` | `frames` (0–36000) | `step SCENE FRAMES OUT` | Tick and entity count |
 | `save` | `file` | session only | Tick and entity count |
 | `render` | `file`, optional `width`, `height` | `render SCENE PNG [W H]` | File, renderer and frame statistics |
-| `bench` | `frames` (1–3600), optional `width`, `height` | `bench SCENE FRAMES [W H]` | Renderer and timing statistics |
+| `bench` | `frames` (1–3600), optional `width`, `height`, `sweep` | `bench SCENE FRAMES [W H]` | Renderer and timing statistics |
 
 `patch` applies JSON Merge Patch to a copy of the current snapshot, then validates before committing. Arrays replace whole arrays. Use `null` to remove an entity. Example:
 
@@ -36,7 +36,8 @@ Success: `{"ok":true,"result":...}`. Failure: `{"ok":false,"error":"..."}`. A ma
 
 Default output is 1280×720. Each dimension is 16–4096 pixels, up to 8,388,608 pixels total, subject to GPU limits.
 
-- `triangles`: total scene geometry. `submitted_triangles`: main-pass triangles after horizontal frustum culling on the last frame. Both exclude the fullscreen triangle and extra passes for shadows and reflections.
+- `triangles`: total scene geometry. `submitted_triangles`: main-pass triangles after horizontal and vertical frustum culling on the last frame. Both exclude the fullscreen triangle and extra passes for shadows and reflections.
 - `samples`: main framebuffer sample count (up to 4). Foliage uses alpha-to-coverage with MSAA.
-- `bench` steps a copy of the scene with the camera fixed, leaving the session unchanged. `mean_ms` is elapsed wall time per offscreen frame after one warm-up frame. The renderer waits for GPU completion after warm-up, every eight frames and at the end. It excludes readback, PNG encoding and presentation. `1000 / mean_ms` is offscreen throughput.
+- `bench` steps a copy of the scene, leaving the session unchanged. `mean_ms` is elapsed wall time per offscreen frame after one warm-up frame. The renderer waits for GPU completion after warm-up, every eight frames and at the end. It excludes readback, PNG encoding and presentation. `1000 / mean_ms` is offscreen throughput.
+- The default camera is fixed. In `serve`, send `{"op":"bench","frames":300,"width":1280,"height":720,"sweep":true}` to move the camera through one sine cycle over the measured frames. X varies by ±2.5 world units and yaw by ±12° about the original pose. `sweep` in the result identifies the mode.
 - Water animates every tick. With a fixed camera and static geometry, Tarn reuses its shadow map and planar reflection. Cove updates both as its boat moves. Camera and lighting patches reuse scene geometry.

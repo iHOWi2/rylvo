@@ -49,7 +49,7 @@ struct Builder {
     color = {color.x * tint.x, color.y * tint.y, color.z * tint.z};
     // Narrow the card toward the crown; foliageUV undoes the taper in texture space.
     Vec top = p + Vec{0, h, 0};
-    Vertex a{p, color, u + .002f, -1.24f * width}, b{p, color, u + .248f, 1.24f * width},
+    Vertex a{p, color, u + .014f, -1.12f * width}, b{p, color, u + .236f, 1.12f * width},
         c{top, color, u + 2.105f, -.2f * width}, d{top, color, u + 2.145f, .2f * width};
     mesh.insert(mesh.end(), {a, b, c, c, b, d});
   }

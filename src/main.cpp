@@ -38,12 +38,13 @@ struct Session {
       if (w * h > 8388608)
         throw std::invalid_argument("frame exceeds 8 Mi pixels");
       int frames = op == "bench" ? integer(cmd.at("frames"), 1, 3600) : 1;
+      bool sweep = op == "bench" && cmd.value("sweep", false);
       auto file = op == "render" ? cmd.at("file").get<std::string>() : "";
       if (op == "render" && file.empty())
         throw std::invalid_argument("expected output path");
       if (!renderer)
         renderer = std::make_unique<Renderer>();
-      return renderer->capture(world, w, h, file, frames);
+      return renderer->capture(world, w, h, file, frames, sweep);
     } else
       throw std::invalid_argument("unknown op: " + op);
     return {{"tick", world.tick}, {"entities", world.entities.size()}};

@@ -57,6 +57,18 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert 0 < stats['submitted_triangles'] < stats['triangles']
                 assert 1 <= stats['samples'] <= 4 and stats['mean_ms'] > 0
             assert cached == capture()
+            before = request('inspect')
+            stats = request('bench', frames=17, width=320, height=180, sweep=True)
+            assert stats['sweep'] and request('inspect') == before and capture() == cached
+
+            # A box straight ahead should disappear below the image when the eye rises.
+            objects = {key: None for key in before['entities']}
+            objects['marker'] = {'kind': 'box', 'position': [0, 0, -5]}
+            request('patch', data={'entities': objects, 'landscape': False, 'yaw': 0,
+                                   'camera': [0, 1, 0]})
+            assert request('bench', frames=1, width=160, height=90)['submitted_triangles'] > 0
+            request('patch', data={'camera': [0, 30, 0]})
+            assert request('bench', frames=1, width=160, height=90)['submitted_triangles'] == 0
         proc.stdin.close()
         assert proc.wait(timeout=10) == 0
     output = subprocess.check_output([exe, 'inspect', 'next.json', 'skiff'], cwd=tmp)

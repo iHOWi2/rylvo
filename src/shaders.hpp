@@ -50,9 +50,10 @@ layout(location=1) in vec3 color;
 layout(location=2) in vec2 material;
 uniform vec2 rotation;
 uniform float aspect, mirror;
-out vec3 tint, point, mist;
+out vec3 point;
+out mediump vec3 tint, mist;
 out vec2 tex;
-out float fog;
+out mediump float fog;
 void main(){
   point=position;
   tex=material;
@@ -87,16 +88,17 @@ void main(){
 }
 )glsl";
 constexpr auto reflection = R"glsl(
-in vec3 point,tint,mist;
-in float fog;
+in vec3 point;
+in mediump vec3 tint,mist;
+in mediump float fog;
 in vec2 tex;
 uniform sampler2D foliage;
 out vec4 pixel;
 void main(){
   if(point.y<0.)discard;
-  vec3 col=tint;
+  mediump vec3 col=tint;
   if(tex.x>=0.){
-    vec4 tree=texture(foliage,foliageUV(tex));
+    mediump vec4 tree=texture(foliage,foliageUV(tex));
     if(tree.a<.34)discard;
     col=tint*(.15+.68*tree.r)+vec3(.026,.042,.06);
   }else if(tex.x < -4.5)col*=vec3(.24,.26,.18);
@@ -105,27 +107,29 @@ void main(){
 }
 )glsl";
 constexpr auto surface = R"glsl(
-in vec3 tint, point, mist;
+in vec3 point;
+in mediump vec3 tint, mist;
 in vec2 tex;
-in float fog;
+in mediump float fog;
 uniform sampler2D foliage, grain, stone, meadow;
 uniform vec2 rotation;
 out vec4 pixel;
 void main(){
   if(point.y<0.) discard;
-  vec3 col=tint;
-  float coverage=1.;
+  mediump vec3 col=tint;
   if(tex.x>=0.){
     vec2 needle=foliageUV(tex);
-    vec4 tree=texture(foliage,needle);
-    coverage=smoothstep(.055,.82,tree.a);
+    mediump vec4 tree=texture(foliage,needle);
+    mediump float coverage=smoothstep(.055,.82,tree.a);
     if(coverage<.01) discard;
     tree.rg/=max(tree.a,.3);
-    float backlit=smoothstep(.36,1.,tex.y)*tree.r;
-    col=mix(tint,vec3(.21,.14,.095),tree.g)*(.14+tree.r*tree.r*.82);
+    mediump float crown=tex.y;
+    mediump float backlit=smoothstep(.36,1.,crown)*tree.r;
+    mediump float exposure=tree.r*tree.r;
+    col=mix(tint,vec3(.21,.14,.095),tree.g)*(.14+exposure*.82);
     col=col*vec3(.84,.87,.92)+vec3(.029,.051,.075)+vec3(.17,.093,.032)*backlit;
-    float sunward=clamp(.12+(fract(needle.x*4.)-.5)*2.6*dot(rotation,vec2(sun,-1.)),0.,1.);
-    vec3 tips=vec3(.64,.68,.39)*sunward*tree.r*tree.r*smoothstep(.24,.83,tex.y);
+    mediump float sunward=clamp(.12+(fract(needle.x*4.)-.5)*2.6*dot(rotation,vec2(sun,-1.)),0.,1.);
+    mediump vec3 tips=vec3(.64,.68,.39)*sunward*exposure*smoothstep(.24,.83,crown);
     col=mix(col,vec3(.019,.021,.014)+col*vec3(.87,1.04,.82)+tips,daylight);
     pixel=vec4(mix(col,mist,fog),coverage);
     return;
