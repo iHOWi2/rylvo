@@ -144,7 +144,7 @@ Entity entity(const Json &j, const std::string &path) {
   if (kind == "model") {
     fields(j,
            {"kind", "position", "velocity", "scale", "color", "asset", "yaw", "rotation",
-            "angular_velocity", "body", "clips"},
+            "angular_velocity", "body", "clips", "tags", "meta"},
            path);
     const auto &a = need(j, "asset", path);
     if (!a.is_string() || a.get_ref<const std::string &>().empty() ||
@@ -155,10 +155,10 @@ Entity entity(const Json &j, const std::string &path) {
     static const auto builtins = catalog();
     if (!builtins.contains(kind))
       bad(join(path, "kind"), "unknown kind '" + kind + "'; expected one of " + kinds());
-    fields(
-        j,
-        {"kind", "position", "velocity", "scale", "color", "rotation", "angular_velocity", "body"},
-        path);
+    fields(j,
+           {"kind", "position", "velocity", "scale", "color", "rotation", "angular_velocity",
+            "body", "tags", "meta"},
+           path);
   }
   auto rotation = optional(j, "rotation");
   Entity e{kind,
@@ -172,6 +172,8 @@ Entity entity(const Json &j, const std::string &path) {
            vec(j, "angular_velocity", {}, -100, 100, path),
            body(j, path),
            false,
+           {},
+           {},
            {}};
   if (auto list = optional(j, "clips")) {
     auto where = join(path, "clips");
@@ -206,6 +208,26 @@ Entity entity(const Json &j, const std::string &path) {
       }
       e.clips.push_back(p);
     }
+  }
+  if (auto tags = optional(j, "tags")) {
+    if (!tags->is_array() || tags->size() > 16)
+      bad(join(path, "tags"), "expected up to 16 tags");
+    for (size_t i = 0; i < tags->size(); ++i) {
+      const auto &tag = (*tags)[i];
+      auto at = join(path, "tags") + "[" + std::to_string(i) + "]";
+      if (!tag.is_string() || tag.get_ref<const std::string &>().empty() ||
+          tag.get_ref<const std::string &>().size() > 32)
+        bad(at, "expected a tag of 1 to 32 characters");
+      if (std::find(e.tags.begin(), e.tags.end(), tag.get<std::string>()) == e.tags.end())
+        e.tags.push_back(tag.get<std::string>());
+    }
+  }
+  if (auto meta = optional(j, "meta")) {
+    if (!meta->is_object())
+      bad(join(path, "meta"), "expected an object");
+    if (meta->dump().size() > 16384)
+      bad(join(path, "meta"), "at most 16 KiB of JSON");
+    e.meta = *meta;
   }
   if (!e.body && j.contains("angular_velocity"))
     bad(join(path, "angular_velocity"), "only bodies spin; add a body");
@@ -576,6 +598,10 @@ Json World::snapshot(const fs::path &output) const {
       objects[id]["body"] = b;
       objects[id]["angular_velocity"] = e.spin;
     }
+    if (!e.tags.empty())
+      objects[id]["tags"] = e.tags;
+    if (!e.meta.is_null())
+      objects[id]["meta"] = e.meta;
     if (!e.clips.empty()) {
       auto list = Json::array();
       for (const auto &c : e.clips) {

@@ -748,3 +748,72 @@ with tempfile.TemporaryDirectory() as tmp:
         assert json.loads(run.stdout)['ok'], run.stdout
         pngs = sorted(frames_dir.iterdir())
         assert len(pngs) == 6 and len({p.read_bytes() for p in pngs}) == 6  # The pose changes every frame
+
+    # Editing: undo/redo, atomic batches, dry runs, entity helpers, tags, diff and journals.
+    edit_scene = Path(tmp) / 'edit.json'
+    edit_scene.write_text(json.dumps({
+        'camera': [0, 3, 12], 'landscape': False, 'look_at': 'boat', 'follow': {'id': 'boat', 'offset': [0, 3, 10]},
+        'entities': {'boat': {'kind': 'boat', 'position': [0, 0, 0], 'tags': ['vessel']},
+                     'crate': {'kind': 'box', 'position': [2, 0.5, 0], 'body': {}, 'tags': ['cargo'],
+                               'meta': {'value': 40}}},
+        'animation': {'entities': {'boat': [{'time': 0, 'position': [0, 0, 0]}, {'time': 4, 'position': [8, 0, 0]}]}}}))
+    with subprocess.Popen([exe, 'serve', str(edit_scene)], text=True, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE) as proc:
+        start = request('inspect')
+        request('patch', data={'sun': 0.4})
+        request('place', id='rock', entity={'kind': 'rock', 'position': [-3, 0, -2]})
+        request('step', frames=30)
+        assert [h['op'] for h in request('history')['undo']] == ['patch sun', 'place "rock"', 'step 30']
+        assert request('undo', steps=2)['undone'] == ['step 30', 'place "rock"']
+        assert 'rock' not in request('inspect')['entities'] and request('inspect')['tick'] == 0
+        request('redo')
+        assert 'rock' in request('inspect')['entities']
+        request('patch', data={'daylight': 0.5})
+        assert request('history')['redo'] == []
+        before = request('inspect')
+        reply = raw(json.dumps({'op': 'batch', 'requests': [
+            {'op': 'patch', 'data': {'fov': 40}},
+            {'op': 'place', 'id': 'bad', 'entity': {'kind': 'box', 'position': [0, 0, 0], 'scale': 500}}]}))
+        assert reply['code'] == 'invalid_field' and reply['error'].startswith('requests[1]: entities.bad.scale')
+        assert request('inspect') == before
+        assert raw(json.dumps({'op': 'batch', 'requests': [{'op': 'save', 'file': 'x.json'}]}))['code'] == 'invalid_request'
+        preview = request('batch', dry_run=True, requests=[
+            {'op': 'duplicate', 'id': 'crate', 'as': 'crate2', 'offset': [1, 0, 0]}, {'op': 'patch', 'data': {'fov': 40}}])
+        assert not preview['applied'] and sorted(c['path'] for c in preview['changes']) == ['/entities/crate2', '/fov']
+        assert request('inspect') == before and len(request('history')['undo']) == 3
+        request('batch', requests=[{'op': 'duplicate', 'id': 'crate', 'as': 'crate2', 'offset': [1, 0, 0]},
+                                   {'op': 'rename', 'id': 'boat', 'to': 'ferry'}])
+        state = request('inspect')
+        assert state['look_at'] == 'ferry' and state['follow']['id'] == 'ferry'
+        assert list(state['animation']['entities']) == ['ferry'] and state['entities']['crate2']['position'] == [3, 0.5, 0]
+        assert state['entities']['crate']['meta'] == {'value': 40}
+        assert [e['id'] for e in request('query', center=[0, 0, 0], radius=50, tag='cargo')['entities']] == ['crate', 'crate2']
+        assert len(request('history')['undo']) == 4  # The batch is one step
+        request('checkpoint', name='a')
+        request('remove', ids=['crate2'])
+        assert request('diff', **{'from': 'a'})['changes'] == [{'op': 'remove', 'path': '/entities/crate2'}]
+        conflict = raw(json.dumps({'op': 'remove', 'ids': ['ferry']}))
+        assert conflict['code'] == 'conflict' and 'look_at' in conflict['error']
+        assert raw(json.dumps({'op': 'duplicate', 'id': 'crate', 'as': 'ferry'}))['code'] == 'conflict'
+        request('undo', steps=5)
+        assert request('inspect') == start
+        assert raw('{"op":"undo"}')['code'] == 'not_found'
+        proc.stdin.close()
+        assert proc.wait(timeout=10) == 0
+    journal = Path(tmp) / 'session.jsonl'
+    subprocess.run([exe, 'serve', str(edit_scene), '--journal', str(journal)], text=True, capture_output=True,
+                   input='\n'.join(json.dumps(r) for r in [
+                       {'op': 'step', 'frames': 60}, {'op': 'patch', 'data': {'entities': {'crate': {'velocity': [1, 0, 0]}}}},
+                       {'op': 'step', 'frames': 90}, {'op': 'undo'}, {'op': 'inspect', 'id': 'crate'},
+                       {'op': 'remove', 'ids': ['nope']}]) + '\n')
+    assert len(journal.read_text().splitlines()) == 6
+    replayed = subprocess.run([exe, 'replay', str(edit_scene), str(journal)], capture_output=True, text=True)
+    result = json.loads(replayed.stdout)['result']
+    assert replayed.returncode == 0 and result['requests'] == result['matched'] == 6, result
+    lines = journal.read_text().splitlines()
+    tampered = json.loads(lines[4])
+    tampered['response']['result']['position'][0] += 1
+    lines[4] = json.dumps(tampered)
+    journal.write_text('\n'.join(lines) + '\n')
+    replayed = subprocess.run([exe, 'replay', str(edit_scene), str(journal)], capture_output=True, text=True)
+    assert replayed.returncode == 1 and json.loads(replayed.stdout)['result']['mismatches'][0]['line'] == 5

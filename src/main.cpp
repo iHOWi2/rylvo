@@ -5,6 +5,7 @@
 #include "schema.hpp"
 #include "video.hpp"
 #include <chrono>
+#include <set>
 #include <fstream>
 #include <cmath>
 #include <cstdio>
@@ -83,7 +84,7 @@ const std::map<std::string, std::vector<std::string>> &operations() {
       {"pick", {"x", "y", "width", "height"}},
       {"project", {"points", "width", "height"}},
       {"look", {"width", "height", "columns", "rows"}},
-      {"query", {"center", "radius", "kind", "limit"}},
+      {"query", {"center", "radius", "kind", "tag", "limit"}},
       {"ground", {"x", "z"}},
       {"checkpoint", {"name"}},
       {"restore", {"name"}},
@@ -95,7 +96,15 @@ const std::map<std::string, std::vector<std::string>> &operations() {
       {"place", {"id", "entity"}},
       {"reload", {}},
       {"version", {}},
-      {"schema", {}}};
+      {"schema", {}},
+      {"undo", {"steps"}},
+      {"redo", {"steps"}},
+      {"history", {}},
+      {"batch", {"requests", "dry_run"}},
+      {"duplicate", {"id", "as", "offset"}},
+      {"remove", {"ids"}},
+      {"rename", {"id", "to"}},
+      {"diff", {"from"}}};
   return ops;
 }
 Json version() {
@@ -197,6 +206,7 @@ std::string name(const Json &cmd) {
   return value;
 }
 
+Json failure(const std::exception &e);
 struct Session {
   World world;
   std::unique_ptr<Renderer> renderer;
@@ -364,9 +374,218 @@ struct Session {
       renderer->invalidate();
   }
 
+  // Undo history: the world before each change, newest last.
+  struct Entry {
+    World world;
+    std::string label;
+  };
+  std::vector<Entry> undone, redone;
+  static bool mutating(const std::string &op) {
+    static const std::set<std::string> ops = {"patch",  "place", "step",   "reload",    "restore",
+                                              "record", "batch", "remove", "duplicate", "rename"};
+    return ops.contains(op);
+  }
+  static std::string label(const Json &cmd) {
+    auto op = cmd["op"].get<std::string>();
+    if ((op == "place" || op == "duplicate" || op == "rename") && cmd.contains("id"))
+      return op + " " + cmd["id"].dump();
+    if (op == "step" && cmd.contains("frames"))
+      return op + " " + cmd["frames"].dump();
+    if (op == "patch" && cmd.contains("data") && cmd["data"].is_object()) {
+      std::string keys;
+      for (const auto &[key, value] : cmd["data"].items())
+        keys += (keys.empty() ? "" : ",") + key;
+      return op + " " + keys;
+    }
+    if (op == "batch" && cmd.contains("requests") && cmd["requests"].is_array())
+      return op + " of " + std::to_string(cmd["requests"].size());
+    return op;
+  }
+  Json timeline() const {
+    auto list = [](const std::vector<Entry> &entries) {
+      auto out = Json::array();
+      for (const auto &e : entries)
+        out.push_back({{"op", e.label}, {"tick", e.world.tick}});
+      return out;
+    };
+    return {{"undo", list(undone)}, {"redo", list(redone)}};
+  }
+  // Entry point for every request: keeps history and rolls back failed changes.
+  Json execute(const Json &cmd) {
+    validate(cmd);
+    auto op = cmd.at("op").get<std::string>();
+    if (op == "history")
+      return timeline();
+    if (op == "undo" || op == "redo") {
+      int steps = integer(cmd.value("steps", Json(1)), 1, 1000, "steps");
+      auto &from = op == "undo" ? undone : redone;
+      auto &to = op == "undo" ? redone : undone;
+      if (int(from.size()) < steps)
+        throw Error("not_found",
+                    "nothing to " + op +
+                        (from.empty() ? "" : "; only " + std::to_string(from.size()) + " steps"));
+      auto labels = Json::array();
+      for (int i = 0; i < steps; ++i) {
+        auto entry = std::move(from.back());
+        from.pop_back();
+        labels.push_back(entry.label);
+        to.push_back({std::move(world), entry.label});
+        world = std::move(entry.world);
+      }
+      changed();
+      return {{op == "undo" ? "undone" : "redone", labels},
+              {"tick", world.tick},
+              {"can_undo", undone.size()},
+              {"can_redo", redone.size()}};
+    }
+    if (!mutating(op))
+      return run(cmd);
+    World before = world;
+    Json result;
+    try {
+      result = run(cmd);
+    } catch (...) {
+      world = std::move(before); // Nothing half-done survives a failure.
+      changed();
+      throw;
+    }
+    if (op == "batch" && flag(cmd, "dry_run"))
+      return result;
+    undone.push_back({std::move(before), label(cmd)});
+    if (undone.size() > 200)
+      undone.erase(undone.begin());
+    redone.clear();
+    return result;
+  }
+  Json scene() const { return world.snapshot(); }
+  void adopt(const Json &next) {
+    world = World::parse(next, world.folder, &world);
+    changed();
+  }
+  std::string entityId(const Json &cmd, const char *key) {
+    auto id = text(cmd, key);
+    if (!world.entities.contains(id))
+      throw Error("not_found", std::string(key) + ": unknown entity " + id);
+    return id;
+  }
+
   Json run(const Json &cmd) {
     validate(cmd);
     auto op = cmd.at("op").get<std::string>();
+    if (op == "batch") {
+      const auto &requests = field(cmd, "requests");
+      if (!requests.is_array() || requests.empty() || requests.size() > 256)
+        invalid("requests: expected 1 to 256 requests");
+      static const std::set<std::string> excluded = {"batch",   "undo",   "redo",      "history",
+                                                     "save",    "render", "record",    "bench",
+                                                     "restore", "forget", "checkpoint"};
+      World saved = world;
+      auto results = Json::array();
+      for (size_t i = 0; i < requests.size(); ++i) {
+        auto where = "requests[" + std::to_string(i) + "]";
+        try {
+          validate(requests[i]);
+          auto inner = requests[i]["op"].get<std::string>();
+          if (excluded.contains(inner))
+            invalid("op '" + inner + "' cannot run inside a batch");
+          results.push_back(run(requests[i]));
+        } catch (const std::exception &e) {
+          world = std::move(saved);
+          changed();
+          auto f = failure(e);
+          throw Error(f["code"].get<std::string>(), where + ": " + f["error"].get<std::string>());
+        }
+      }
+      Json out = {{"results", results}, {"applied", true}};
+      if (flag(cmd, "dry_run")) { // Preview: report the changes, then put everything back.
+        out["changes"] = Json::diff(saved.snapshot(), world.snapshot());
+        out["applied"] = false;
+        world = std::move(saved);
+        changed();
+      }
+      return out;
+    }
+    if (op == "duplicate") {
+      auto id = entityId(cmd, "id");
+      auto copy = text(cmd, "as");
+      if (world.entities.contains(copy))
+        throw Error("conflict", "as: entity " + copy + " already exists");
+      auto next = scene();
+      auto entity = next["entities"][id];
+      if (cmd.contains("offset")) {
+        auto offset = point(cmd["offset"], "offset");
+        auto p = entity["position"];
+        entity["position"] = {p[0].get<float>() + offset.x, p[1].get<float>() + offset.y,
+                              p[2].get<float>() + offset.z};
+      }
+      next["entities"][copy] = entity;
+      adopt(next);
+      return {{"id", copy}, {"entities", world.entities.size()}};
+    }
+    if (op == "remove") {
+      const auto &ids = field(cmd, "ids");
+      if (!ids.is_array() || ids.empty())
+        invalid("ids: expected a list of entity ids");
+      auto next = scene();
+      for (const auto &id : ids) {
+        if (!id.is_string() || !world.entities.contains(id.get<std::string>()))
+          throw Error("not_found", "ids: unknown entity " + id.dump());
+        next["entities"].erase(id.get<std::string>());
+      }
+      // Say who still points at a removed entity instead of failing on the reference.
+      auto used = [&](const std::string &where) {
+        throw Error("conflict", "ids: an entity is still used by " + where +
+                                    "; change or remove that reference in the same batch");
+      };
+      if (next.contains("look_at") && next["look_at"].is_string() &&
+          !next["entities"].contains(next["look_at"].get<std::string>()))
+        used("look_at");
+      if (next.contains("follow") &&
+          !next["entities"].contains(next["follow"]["id"].get<std::string>()))
+        used("follow.id");
+      if (next.contains("animation") && next["animation"].contains("entities"))
+        for (const auto &[key, track] : next["animation"]["entities"].items())
+          if (!next["entities"].contains(key))
+            used("animation.entities." + key);
+      adopt(next);
+      return {{"removed", ids}, {"entities", world.entities.size()}};
+    }
+    if (op == "rename") {
+      auto id = entityId(cmd, "id");
+      auto to = text(cmd, "to");
+      if (world.entities.contains(to))
+        throw Error("conflict", "to: entity " + to + " already exists");
+      auto next = scene();
+      next["entities"][to] = next["entities"][id];
+      next["entities"].erase(id);
+      // References follow the new name.
+      if (next.contains("look_at") && next["look_at"] == id)
+        next["look_at"] = to;
+      if (next.contains("follow") && next["follow"]["id"] == id)
+        next["follow"]["id"] = to;
+      if (next.contains("animation") && next["animation"].contains("entities") &&
+          next["animation"]["entities"].contains(id)) {
+        next["animation"]["entities"][to] = next["animation"]["entities"][id];
+        next["animation"]["entities"].erase(id);
+      }
+      adopt(next);
+      return {{"id", to}};
+    }
+    if (op == "diff") {
+      const World *base = nullptr;
+      auto from = cmd.contains("from") ? text(cmd, "from") : std::string("previous");
+      if (from == "previous") {
+        if (undone.empty())
+          throw Error("not_found", "from: there is no previous state");
+        base = &undone.back().world;
+      } else if (auto found = checkpoints.find(from); found != checkpoints.end())
+        base = &found->second;
+      else
+        throw Error("not_found", "from: unknown checkpoint " + from + " (or use \"previous\")");
+      auto changes = Json::diff(base->snapshot(), scene());
+      return {{"from", from}, {"changes", changes}, {"count", changes.size()}};
+    }
+
     if (op == "version")
       return version();
     if (op == "record")
@@ -425,11 +644,13 @@ struct Session {
       float radius = real(cmd, "radius", 0, 0, 100000);
       field(cmd, "radius");
       std::string kind = cmd.contains("kind") ? text(cmd, "kind") : "";
+      std::string tag = cmd.contains("tag") ? text(cmd, "tag") : "";
       int limit = integer(cmd.value("limit", Json(512)), 1, 512, "limit");
       spatial.sync(world);
       auto found = Json::array();
       for (const auto &[id, e] : world.entities) {
-        if (!kind.empty() && e.kind != kind)
+        if ((!kind.empty() && e.kind != kind) ||
+            (!tag.empty() && std::find(e.tags.begin(), e.tags.end(), tag) == e.tags.end()))
           continue;
         auto offset = e.position - center;
         float distance = std::sqrt(offset.x * offset.x + offset.y * offset.y + offset.z * offset.z);
@@ -437,6 +658,8 @@ struct Session {
           continue;
         Json item = {
             {"id", id}, {"kind", e.kind}, {"position", e.position}, {"distance", distance}};
+        if (!e.tags.empty())
+          item["tags"] = e.tags;
         if (auto box = spatial.bounds(id))
           item["bounds"] = {{"min", box->first}, {"max", box->second}};
         found.push_back(item);
@@ -581,25 +804,85 @@ Json failure(const std::exception &e) {
     code = "invalid_request";
   return {{"ok", false}, {"error", plain(e.what())}, {"code", code}};
 }
+Json answer(Session &session, const std::string &line) {
+  Json tag;
+  Json response;
+  try {
+    auto cmd = Json::parse(line);
+    if (cmd.is_object() && cmd.contains("tag"))
+      tag = cmd["tag"];
+    response = {{"ok", true}, {"result", session.execute(cmd)}};
+  } catch (const std::exception &e) {
+    response = failure(e);
+  }
+  if (!tag.is_null())
+    response["tag"] = tag;
+  return response;
+}
+std::string journalPath; // serve --journal FILE appends every request and reply
 void serve(Session &session) {
+  std::ofstream journal;
+  if (!journalPath.empty()) {
+    journal.open(journalPath, std::ios::app | std::ios::binary);
+    if (!journal)
+      throw Error("io_error", "cannot open journal " + journalPath);
+  }
   std::string line;
   while (std::getline(std::cin, line)) {
     if (line.find_first_not_of(" \t\r") == std::string::npos)
       continue;
-    Json tag;
-    Json response;
-    try {
-      auto cmd = Json::parse(line);
-      if (cmd.is_object() && cmd.contains("tag"))
-        tag = cmd["tag"];
-      response = {{"ok", true}, {"result", session.run(cmd)}};
-    } catch (const std::exception &e) {
-      response = failure(e);
+    auto response = answer(session, line);
+    if (journal.is_open()) {
+      Json request;
+      try {
+        request = Json::parse(line);
+      } catch (const std::exception &) {
+        request = line;
+      }
+      journal << Json{{"request", request}, {"response", response}}.dump(
+                     -1, ' ', false, Json::error_handler_t::replace)
+              << '\n';
+      journal.flush();
     }
-    if (!tag.is_null())
-      response["tag"] = tag;
     reply(response);
   }
+}
+// Re-runs a journal and compares replies; timings and file output are not compared.
+Json replay(Session &session, const std::string &file) {
+  std::ifstream in(file, std::ios::binary);
+  if (!in)
+    throw Error("io_error", "cannot read " + file);
+  static const std::set<std::string> timed = {"render", "bench", "record", "version"};
+  std::string line;
+  int count = 0, matched = 0, number = 0;
+  auto mismatches = Json::array();
+  while (std::getline(in, line)) {
+    number++;
+    if (line.find_first_not_of(" \t\r") == std::string::npos)
+      continue;
+    Json entry;
+    try {
+      entry = Json::parse(line);
+    } catch (const Json::parse_error &) {
+      throw Error("parse_error", file + ":" + std::to_string(number) + ": not a journal line");
+    }
+    if (!entry.is_object() || !entry.contains("request") || !entry.contains("response"))
+      throw Error("parse_error",
+                  file + ":" + std::to_string(number) + ": expected request and response");
+    const auto &request = entry["request"];
+    auto got = answer(session, request.is_string() ? request.get<std::string>() : request.dump());
+    const auto &expected = entry["response"];
+    std::string op = request.is_object() && request.contains("op") && request["op"].is_string()
+                         ? request["op"].get<std::string>()
+                         : "";
+    bool same = timed.contains(op) ? got["ok"] == expected["ok"] : got == expected;
+    count++;
+    if (same)
+      matched++;
+    else if (mismatches.size() < 10)
+      mismatches.push_back({{"line", number}, {"op", op}, {"expected", expected}, {"got", got}});
+  }
+  return {{"requests", count}, {"matched", matched}, {"mismatches", mismatches}};
 }
 Json number(const char *arg) {
   try {
@@ -675,7 +958,8 @@ const char *usage =
     "    render out.png [width height]\n"
     "    record out.mp4 seconds [width height [fps]]   video via ffmpeg\n"
     "    bench frames [width height]\n"
-    "    serve                  JSON lines on stdin, one reply per request\n"
+    "    serve [--journal FILE] JSON lines on stdin, one reply per request\n"
+    "    replay journal.jsonl   re-run a journal and compare the replies\n"
     "  --root DIR (any scene command): read and write files only inside DIR\n"
 #ifndef __ANDROID__
     "    play                   live viewport (WASD, arrows, Esc)\n"
@@ -703,7 +987,12 @@ int main(int argc, char **argv) try {
   // --root DIR may appear anywhere after the command; strip it before positional parsing.
   std::vector<char *> args(argv, argv + argc);
   for (size_t i = 2; i < args.size();)
-    if (std::string(args[i]) == "--root") {
+    if (std::string(args[i]) == "--journal") {
+      if (i + 1 >= args.size())
+        invalid("--journal needs a file");
+      journalPath = args[i + 1];
+      args.erase(args.begin() + i, args.begin() + i + 2);
+    } else if (std::string(args[i]) == "--root") {
       if (i + 1 >= args.size())
         invalid("--root needs a folder");
       setRoot(args[i + 1]);
@@ -748,15 +1037,22 @@ int main(int argc, char **argv) try {
     return 0;
   }
   static const std::vector<std::string> commands = {"inspect", "patch", "step",  "place", "render",
-                                                    "record",  "bench", "serve", "play"};
+                                                    "record",  "bench", "serve", "play",  "replay"};
   if (std::find(commands.begin(), commands.end(), op) == commands.end())
     throw Error("unknown_op", "unknown command '" + op + "'; see rylvo --help");
   if (argc < 3)
     invalid("missing scene path; usage: rylvo " + op + " scene.json ...");
-  Session session{World::parse(load(argv[2]), fs::absolute(argv[2]).parent_path()), {}, {}, {}, {}};
+  Session session{
+      World::parse(load(argv[2]), fs::absolute(argv[2]).parent_path()), {}, {}, {}, {}, {}, {}};
   if (op == "serve" && argc == 3) {
     serve(session);
     return 0;
+  }
+  if (op == "replay" && argc == 4) {
+    auto result = replay(session, argv[3]);
+    bool ok = result["matched"] == result["requests"];
+    reply({{"ok", ok}, {"result", result}});
+    return ok ? 0 : 1;
   }
   if (op == "play" && argc == 3) {
 #ifdef __ANDROID__
@@ -766,7 +1062,7 @@ int main(int argc, char **argv) try {
     return 0;
 #endif
   }
-  auto result = session.run(command(op, argc, argv));
+  auto result = session.execute(command(op, argc, argv));
   if (op == "step" || op == "patch" || op == "place")
     save(argv[argc - 1], session.world.snapshot(argv[argc - 1]));
   reply({{"ok", true}, {"result", result}});
