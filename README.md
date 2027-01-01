@@ -12,7 +12,7 @@ Explore [Tarn](examples/tarn.json), a daylight alpine lake, [Cove](examples/cove
 
 ![Cove, rendered on Android with Rylvo](assets/cove.svg)
 
-This is an early prototype. Motion is constant velocity; there is no collision solver, skeletal animation or Android app yet. The catalog is CLI-based, not a graphical store.
+Rylvo 0.5 adds deterministic rigid-body physics: bodies fall, collide, tumble and float by their submerged volume (see [Physics](docs/protocol.md#physics)). This is still an early engine: there is no skeletal animation or Android app yet. The catalog is CLI-based, not a graphical store.
 
 ## Build
 

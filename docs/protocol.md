@@ -99,3 +99,22 @@ Conventions: +Y is up and the water surface is the plane y = 0. `yaw` 0 looks to
 | `checkpoints` | none | Checkpoint names with their tick and entity count |
 
 `look` samples the image on a grid, so bounding boxes are accurate to one grid cell (5 px at the default 128 columns for 640 px); raise `columns` up to 512 for finer boxes. A `render` with `"objects":true` returns the same list for the rendered frame, and `"inline":true` returns the PNG as base64 in `png`, with `file` optional. Checkpoints live only as long as the `serve` session.
+
+## Physics
+
+Give an entity a `body` to make it a dynamic rigid body simulated by [Jolt Physics](https://github.com/jrouwe/JoltPhysics): gravity, collisions with friction and restitution, buoyancy and a seabed. `step` then updates its `position`, `rotation`, `velocity` and `angular_velocity` and reports new contacts.
+
+```json
+{"crate": {"kind": "box", "position": [0, 6, 0], "body": {"density": 600}},
+ "anchor": {"kind": "rock", "position": [3, 0, 0], "scale": 2, "body": {"mass": 9000}},
+ "ferry": {"kind": "boat", "position": [-10, 0, 0], "velocity": [2, 0, 0]}}
+```
+
+- **Roles.** Entities with a body are dynamic. Moving entities without one (non-zero `velocity`) are kinematic: they follow their velocity exactly as before and push bodies out of the way. Everything else, including islands and the distant landscape, is solid static scenery. Pines collide with a trunk-sized cylinder and foliage cards are not solid.
+- **Mass.** `mass` in kg, or `density` in kg/m3 times the collision volume. Defaults: boat 300 (its hull encloses air), box 600, pine 550, model 700, tower 1800, island 2000, rock 2500.
+- **Water.** Bodies float by their submerged volume (Archimedes): a 600 kg/m3 crate sits 60 % under. Water drag and wave damping settle bobbing within seconds. Boats float on their hull, with ballast low in the keel, so they right themselves. Denser bodies sink to a flat seabed.
+- **Scene settings.** `"physics": {"gravity": 9.81, "water_density": 1000, "seabed": -30}`; `water_density` 0 removes water.
+- **Contacts.** The `step` reply lists up to 256 new contacts as `{"a", "b", "tick", "point", "speed"}`, where `speed` is the impact speed along the contact normal in m/s, plus `contacts_total`. `a` and `b` are entity ids, `"seabed"` or `"terrain"`.
+- **Rotation.** Any entity may have a `rotation` quaternion `[x, y, z, w]` about its base point. For simulated models, `yaw` is folded into `rotation`.
+- **Determinism.** The simulation is single-threaded and built with Jolt's cross-platform determinism: the same scene and the same requests give bit-identical results, and `step 60` twice equals `step 120`. Any `patch`, `place` or `restore` rebuilds the bodies from the scene, which clears contact caches.
+- **Integration.** 60 Hz semi-implicit Euler with continuous collision detection for bodies; there is no artificial air drag, so velocity after 1 s of free fall is exactly 9.81 m/s.

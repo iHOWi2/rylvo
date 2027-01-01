@@ -315,6 +315,15 @@ struct Builder {
         }
     }
   }
+  // Adds an entity and turns its vertices about its base point.
+  void place(const Entity &e) {
+    auto first = mesh.size();
+    add(e);
+    if (e.rotation.identity())
+      return;
+    for (auto i = first; i < mesh.size(); i++)
+      mesh[i].p = e.position + e.rotation.rotate(mesh[i].p - e.position);
+  }
   void add(const Entity &e) {
     tint = e.color;
     auto p = e.position;
@@ -354,16 +363,16 @@ Mesh geometry(const World &world, bool mobile, int &landscapeVertices) {
     b.mountains();
   landscapeVertices = static_cast<int>(b.mesh.size());
   for (const auto &[id, e] : world.entities) {
-    if ((e.velocity.x != 0 || e.velocity.y != 0 || e.velocity.z != 0) != mobile)
+    if (e.moving() != mobile)
       continue;
     b.rng.seed(entitySeed(world, id));
-    b.add(e);
+    b.place(e);
   }
   return std::move(b.mesh);
 }
 Mesh entityMesh(const World &world, const std::string &id, const Entity &entity) {
   Builder b{{}, std::mt19937(entitySeed(world, id))};
-  b.add(entity);
+  b.place(entity);
   return std::move(b.mesh);
 }
 Mesh landscapeMesh(const World &world) {

@@ -1,6 +1,7 @@
 #include "render.hpp"
 #include "model.hpp"
 #include "query.hpp"
+#include "physics.hpp"
 #include "schema.hpp"
 #include <cstdlib>
 #include <iostream>
@@ -189,6 +190,7 @@ struct Session {
   std::unique_ptr<Renderer> renderer;
   Spatial spatial;
   std::map<std::string, World> checkpoints;
+  Physics physics;
 
   std::pair<int, int> frameSize(const Json &cmd) {
     int w = integer(cmd.value("width", Json(1280)), 16, 4096, "width");
@@ -204,6 +206,7 @@ struct Session {
     return spatial.look(world, w, h, columns, rows);
   }
   void changed() {
+    physics.invalidate();
     if (renderer)
       renderer->invalidate();
   }
@@ -365,11 +368,19 @@ struct Session {
         invalid("data: expected object (JSON Merge Patch)");
       next.merge_patch(patch);
       world = World::parse(next, world.folder, &world);
+      physics.invalidate();
       if (renderer && (patch.contains("entities") || patch.contains("seed") ||
                        patch.contains("landscape") || patch.contains("tick")))
         renderer->invalidate();
     } else if (op == "step") {
-      world.step(integer(field(cmd, "frames"), 0, 36000, "frames"));
+      int frames = integer(field(cmd, "frames"), 0, 36000, "frames");
+      if (world.dynamic()) {
+        auto events = physics.step(world, frames);
+        events["tick"] = world.tick;
+        events["entities"] = world.entities.size();
+        return events;
+      }
+      world.step(frames);
     } else if (op == "save") {
       auto file = text(cmd, "file");
       save(file, world.snapshot(file));
@@ -577,7 +588,7 @@ int main(int argc, char **argv) try {
     throw Error("unknown_op", "unknown command '" + op + "'; see rylvo --help");
   if (argc < 3)
     invalid("missing scene path; usage: rylvo " + op + " scene.json ...");
-  Session session{World::parse(load(argv[2]), fs::absolute(argv[2]).parent_path()), {}, {}, {}};
+  Session session{World::parse(load(argv[2]), fs::absolute(argv[2]).parent_path()), {}, {}, {}, {}};
   if (op == "serve" && argc == 3) {
     serve(session);
     return 0;

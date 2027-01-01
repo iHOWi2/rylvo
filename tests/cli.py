@@ -349,6 +349,9 @@ with tempfile.TemporaryDirectory() as tmp:
                     return False
         if 'not' in rule and valid(value, rule['not'], defs):
             return False
+        if isinstance(value, dict) and any(k in value and any(r not in value for r in need)
+                                           for k, need in rule.get('dependentRequired', {}).items()):
+            return False
         if 'anyOf' in rule and not any(valid(value, r, defs) for r in rule['anyOf']):
             return False
         if 'if' in rule:
@@ -367,9 +370,18 @@ with tempfile.TemporaryDirectory() as tmp:
                    {'kind': 'box', 'position': [0, 0]},
                    {'kind': 'box', 'position': [0, 0, 0], 'velocity': [0, 0, 101]},
                    {'kind': 'box', 'position': [0, 0, 0], 'colour': [1, 1, 1]},
-                   {'kind': 'pine', 'position': [1, 0, 2], 'color': [0.2, 0.5, 0.3], 'scale': 4}):
+                   {'kind': 'pine', 'position': [1, 0, 2], 'color': [0.2, 0.5, 0.3], 'scale': 4},
+                   {'kind': 'box', 'position': [0, 1, 0], 'body': {'density': 900, 'friction': 1}},
+                   {'kind': 'box', 'position': [0, 1, 0], 'body': {'mass': 5, 'density': 900}},
+                   {'kind': 'box', 'position': [0, 1, 0], 'body': {'bounce': 1}},
+                   {'kind': 'box', 'position': [0, 1, 0], 'angular_velocity': [0, 1, 0]},
+                   {'kind': 'box', 'position': [0, 1, 0], 'angular_velocity': [0, 1, 0], 'body': {}},
+                   {'kind': 'boat', 'position': [0, 0, 0], 'rotation': [0, 0.6, 0, 0.8]},
+                   {'kind': 'boat', 'position': [0, 0, 0], 'rotation': [0, 0, 1]}):
         candidates.append(dict(base, entities=dict(base['entities'], probe=entity)))
-    candidates += [dict(base, seed=1.5), dict(base, landscape='yes'), dict(base, fov=90),
+    candidates += [dict(base, physics={'gravity': 3.7, 'seabed': -12}), dict(base, physics={'seabed': 0}),
+                   dict(base, physics={'wind': 1}),
+                   dict(base, seed=1.5), dict(base, landscape='yes'), dict(base, fov=90),
                    dict(base, extra=1), {'camera': [0, 2, 0]}]
     checked = Path(tmp) / 'candidate.json'
     for candidate in candidates:
@@ -429,3 +441,58 @@ with tempfile.TemporaryDirectory() as tmp:
     check = subprocess.run([sys.executable, str(Path(__file__).resolve().parent.parent / 'tools' / 'schema.py'), exe, '--check'],
                            capture_output=True, text=True)
     assert check.returncode == 0, check.stderr
+
+    # Rigid-body physics: gravity, buoyancy, a seabed, contacts, kinematic pushing.
+    physics_scene = Path(tmp) / 'physics.json'
+    physics_scene.write_text(json.dumps({'camera': [0, 4, 20], 'landscape': False, 'entities': {
+        'crate': {'kind': 'box', 'position': [0, 0.5, 0], 'body': {}},
+        'stone': {'kind': 'rock', 'position': [8, 0, 0], 'scale': 1.5, 'body': {}},
+        'drop': {'kind': 'box', 'position': [0, 60, -20], 'scale': 0.5, 'body': {'density': 7800}},
+        'dock': {'kind': 'box', 'position': [20, 0, -20], 'scale': 3},
+        'ball': {'kind': 'box', 'position': [20, 8, -20], 'scale': 0.6, 'body': {'restitution': 0}},
+        'skiff': {'kind': 'boat', 'position': [-8, 0.5, 0], 'rotation': [0.2588, 0, 0, 0.9659], 'body': {}},
+        'float': {'kind': 'box', 'position': [-20, -0.5, 10], 'body': {}},
+        'pusher': {'kind': 'box', 'position': [-23, -0.5, 10], 'velocity': [2, 0, 0]}}}))
+    with subprocess.Popen([exe, 'serve', str(physics_scene)], text=True,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        first = request('step', frames=60)
+        drop = request('inspect', id='drop')
+        assert abs(drop['velocity'][1] + 9.81) < 0.01, drop  # No artificial air drag
+        assert abs(60 - drop['position'][1] - 9.81 / 3600 * 60 * 61 / 2) < 0.01  # Semi-implicit Euler
+        rest = request('step', frames=1200)
+        pairs = {tuple(sorted((c['a'], c['b']))) for c in first['contacts'] + rest['contacts']}
+        assert ('ball', 'dock') in pairs and ('seabed', 'stone') in pairs, pairs
+        crate = request('inspect', id='crate')
+        assert -0.66 < crate['position'][1] < -0.56, crate  # Archimedes: 600 / 1000 submerged
+        assert max(map(abs, crate['velocity'])) < 0.02, crate  # Waves damp the bobbing
+        assert abs(request('query', center=[8, -28, 0], radius=5)['entities'][0]['bounds']['min'][1] + 30) < 0.05
+        assert abs(request('inspect', id='ball')['position'][1] - 3) < 0.01
+        x, y, z, w = request('inspect', id='skiff')['rotation']
+        assert 1 - 2 * (x * x + z * z) > 0.99, (x, y, z, w)  # The boat rights itself
+        assert request('inspect', id='float')['position'][0] > 1  # Pushed by the kinematic box
+        # Look and raycast see bodies where physics put them.
+        assert request('ground', x=20, z=-20)['id'] == 'ball'
+        proc.stdin.close()
+        assert proc.wait(timeout=10) == 0
+    def simulate(splits):
+        global proc
+        with subprocess.Popen([exe, 'serve', str(physics_scene)], text=True,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+            for frames in splits:
+                request('step', frames=frames)
+            state = request('inspect')
+            proc.stdin.close()
+            proc.wait(timeout=10)
+            return state
+    once = simulate([180])
+    assert once == simulate([180]) and once == simulate([60, 120])  # Deterministic, split-invariant
+    for entity, path in (({'kind': 'box', 'position': [0, 1, 0], 'body': {'mass': 1, 'density': 2}}, 'body'),
+                         ({'kind': 'box', 'position': [0, 1, 0], 'angular_velocity': [1, 0, 0]}, 'angular_velocity'),
+                         ({'kind': 'box', 'position': [0, 1, 0], 'rotation': [0, 0, 0, 2]}, 'rotation[3]'),
+                         ({'kind': 'box', 'position': [0, 1, 0], 'rotation': [0, 0.5, 0, 0.5]}, 'rotation')):
+        with subprocess.Popen([exe, 'serve', str(physics_scene)], text=True,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+            reply = raw(json.dumps({'op': 'place', 'id': 'x', 'entity': entity}))
+            proc.stdin.close()
+            proc.wait(timeout=10)
+        assert reply['code'] == 'invalid_field' and reply['error'].startswith('entities.x.' + path), reply

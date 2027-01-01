@@ -1,7 +1,7 @@
 import base64, json, struct, zlib, pathlib, shutil
 root = pathlib.Path('fuzz/corpus')
 (root/'world').mkdir(parents=True, exist_ok=True); (root/'model').mkdir(parents=True, exist_ok=True)
-for name in ('cove', 'tarn', 'jetty'):
+for name in ('cove', 'tarn', 'jetty', 'splash', 'harbour'):
     shutil.copy(f'examples/{name}.json', root/'world'/f'{name}.json')
 (root/'world'/'small.json').write_text(json.dumps({'camera':[0,2,8],'landscape':False,'tick':5,'entities':{
   'b':{'kind':'boat','position':[1,0,0],'velocity':[1,0,0]},'w':{'kind':'woodland','position':[0,0,-30],'scale':9},

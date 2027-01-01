@@ -35,7 +35,7 @@ class Renderer {
       Vec position;
       float scale;
       Vec color;
-      float cosine, sine;
+      Quat rotation;
     };
     std::vector<Instance> visible;
     ~ModelBatch();

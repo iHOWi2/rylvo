@@ -185,18 +185,16 @@ layout(location=1) in vec3 normal;
 layout(location=2) in vec2 uv;
 layout(location=3) in vec4 placement;
 layout(location=4) in vec3 color;
-layout(location=5) in vec2 heading;
+layout(location=5) in vec4 turn;
 uniform float mirror,aspect;
 uniform vec2 rotation;
 out vec3 point,N,tint;
 out vec2 tex;
 void main(){
-  mat2 turn=mat2(heading,vec2(-heading.y,heading.x));
   point=position*placement.w;
-  point.xz=turn*point.xz;
+  point+=2.*cross(turn.xyz,cross(turn.xyz,point)+turn.w*point);
   point+=placement.xyz;
-  N=normal;
-  N.xz=turn*N.xz;
+  N=normal+2.*cross(turn.xyz,cross(turn.xyz,normal)+turn.w*normal);
   tint=color;
   tex=uv;
   if(mirror==0.){

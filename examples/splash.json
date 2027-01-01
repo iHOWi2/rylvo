@@ -1,0 +1,16 @@
+{
+  "camera": [0, 5, 16],
+  "yaw": 0,
+  "daylight": 0.6,
+  "landscape": true,
+  "entities": {
+    "jetty": {"kind": "box", "position": [6, -2, -4], "scale": 4, "color": [0.55, 0.42, 0.3]},
+    "crate_a": {"kind": "box", "position": [5.6, 6, -4], "scale": 0.9, "rotation": [0.2, 0.3, 0.1, 0.9273618], "body": {}},
+    "crate_b": {"kind": "box", "position": [6.4, 8, -3.6], "scale": 0.7, "body": {"restitution": 0.4}},
+    "crate_c": {"kind": "box", "position": [2, 7, -2], "scale": 1, "angular_velocity": [2, 0, 1], "body": {}},
+    "anchor": {"kind": "rock", "position": [-1, 9, -6], "scale": 0.8, "body": {}},
+    "dinghy": {"kind": "boat", "position": [-5, 1.5, -1], "rotation": [0, 0, 0.2588, 0.9659], "body": {}},
+    "tug": {"kind": "boat", "position": [-16, 0, -8], "scale": 1.4, "velocity": [2.5, 0, 0]},
+    "islet": {"kind": "woodland", "position": [-8, 0, -40], "scale": 9}
+  }
+}

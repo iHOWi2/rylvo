@@ -21,7 +21,17 @@ const char *source = R"json({
       "fov": {"type": "number", "minimum": 20, "maximum": 85, "default": 54.3, "description": "Vertical field of view in degrees."},
       "seed": {"type": "integer", "minimum": 0, "maximum": 1000000, "default": 1, "description": "Seed for procedural shapes."},
       "tick": {"type": "integer", "minimum": 0, "maximum": 100000000, "default": 0, "description": "Current simulation tick."},
-      "landscape": {"type": "boolean", "default": true, "description": "Draw the distant mountain landscape."},
+      "landscape": {"type": "boolean", "default": true, "description": "Draw the distant mountain landscape. It is also solid ground for bodies."},
+      "physics": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Rigid-body simulation settings, used when any entity has a body.",
+        "properties": {
+          "gravity": {"type": "number", "minimum": 0, "maximum": 100, "default": 9.81, "description": "Downward acceleration in m/s2."},
+          "water_density": {"type": "number", "minimum": 0, "maximum": 20000, "default": 1000, "description": "Water density in kg/m3; bodies float when lighter than water. 0 disables water."},
+          "seabed": {"type": "number", "minimum": -1000, "maximum": -0.5, "default": -30, "description": "Height of the flat seabed that stops sinking bodies."}
+        }
+      },
       "entities": {
         "type": "object",
         "maxProperties": 512,
@@ -43,8 +53,23 @@ const char *source = R"json({
           "color": {"type": "array", "items": {"type": "number", "minimum": 0, "maximum": 1}, "minItems": 3, "maxItems": 3, "default": [1, 1, 1], "description": "RGB tint."},
           "scale": {"type": "number", "minimum": 0.01, "maximum": 100, "default": 1},
           "asset": {"type": "string", "minLength": 1, "description": "glTF/GLB path relative to the scene, optionally with #node. Models only."},
-          "yaw": {"type": "number", "minimum": -360, "maximum": 360, "default": 0, "description": "Heading in degrees. Models only."}
+          "yaw": {"type": "number", "minimum": -360, "maximum": 360, "default": 0, "description": "Heading in degrees. Models only. Simulated models fold it into rotation."},
+          "rotation": {"type": "array", "items": {"type": "number", "minimum": -1, "maximum": 1}, "minItems": 4, "maxItems": 4, "default": [0, 0, 0, 1], "description": "Orientation as a unit quaternion [x, y, z, w] about the base point."},
+          "angular_velocity": {"type": "array", "items": {"type": "number", "minimum": -100, "maximum": 100}, "minItems": 3, "maxItems": 3, "default": [0, 0, 0], "description": "Spin in rad/s about world axes. Bodies only."},
+          "body": {
+            "type": "object",
+            "additionalProperties": false,
+            "description": "Makes the entity a dynamic rigid body: gravity, collisions, buoyancy. Its velocity, rotation and angular_velocity are then updated by step. Without a body, moving entities push bodies and still entities are solid scenery.",
+            "properties": {
+              "mass": {"type": "number", "minimum": 0.001, "maximum": 1000000, "description": "Mass in kg. Default: density times collision volume."},
+              "density": {"type": "number", "minimum": 1, "maximum": 30000, "description": "kg/m3. Defaults: boat 300, box 600, pine 550, model 700, tower 1800, island 2000, rock 2500. Lighter than water floats."},
+              "friction": {"type": "number", "minimum": 0, "maximum": 2, "default": 0.6},
+              "restitution": {"type": "number", "minimum": 0, "maximum": 1, "default": 0.2, "description": "Bounciness."}
+            },
+            "not": {"required": ["mass", "density"]}
+          }
         },
+        "dependentRequired": {"angular_velocity": ["body"]},
         "if": {"properties": {"kind": {"const": "model"}}},
         "then": {"required": ["asset"]},
         "else": {"not": {"anyOf": [{"required": ["asset"]}, {"required": ["yaw"]}]}}
@@ -64,7 +89,7 @@ const char *source = R"json({
     "inspect": {"readOnly": true, "description": "The whole scene, or one entity when id is given.", "input": {"properties": {"id": {"type": "string", "description": "Entity id."}}}},
     "patch": {"readOnly": false, "description": "Apply a JSON Merge Patch (RFC 7396) to the scene: objects merge, null deletes. Example: {\"entities\":{\"boat\":{\"velocity\":[2,0,0]},\"old\":null}}. The whole patch is validated first and rejected atomically.", "input": {"required": ["data"], "properties": {"data": {"type": "object", "description": "Merge patch for the scene."}}}},
     "place": {"readOnly": false, "description": "Add or replace one entity.", "input": {"required": ["id", "entity"], "properties": {"id": {"type": "string", "minLength": 1, "maxLength": 64}, "entity": {"$ref": "#/$defs/entity"}}}},
-    "step": {"readOnly": false, "description": "Advance the simulation by a number of 1/60 s ticks. Fails without changes if an entity would leave the world.", "input": {"required": ["frames"], "properties": {"frames": {"type": "integer", "minimum": 0, "maximum": 36000}}}},
+    "step": {"readOnly": false, "description": "Advance the simulation by a number of 1/60 s ticks. With bodies, runs rigid-body physics and returns new contacts (a, b, tick, point, impact speed in m/s). Fails without changes if an entity would leave the world.", "input": {"required": ["frames"], "properties": {"frames": {"type": "integer", "minimum": 0, "maximum": 36000}}}},
     "save": {"readOnly": false, "description": "Write the scene as JSON (atomically).", "input": {"required": ["file"], "properties": {"file": {"$ref": "#/defs/file"}}}},
     "reload": {"readOnly": false, "description": "Reread all model files from disk.", "input": {}},
     "render": {"readOnly": false, "description": "Render a PNG with the GPU. With inline the PNG is returned as base64 and file is optional; with objects the visible entities of the frame are listed as in look.", "input": {"properties": {"file": {"$ref": "#/defs/file"}, "width": {"$ref": "#/defs/width"}, "height": {"$ref": "#/defs/height"}, "inline": {"type": "boolean", "default": false}, "objects": {"type": "boolean", "default": false}}}},

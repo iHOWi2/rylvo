@@ -21,7 +21,9 @@ yaw turns right toward +X. Time advances in ticks of 1/60 s with step.
 Start with look (what the camera sees) or inspect (the scene). Use ground to find the height at
 (x, z) before placing things, query for entities near a point, raycast and pick to test lines of
 sight and pixels. Change the world with patch (JSON Merge Patch) or place. Take a checkpoint before
-experiments and restore it to roll back. render returns the frame as an image."""
+experiments and restore it to roll back. render returns the frame as an image.
+Entities with a "body" are simulated rigid bodies: they fall, collide, tumble and float by their
+submerged volume; step reports their contacts. Moving entities without a body push bodies."""
 
 
 def log(*parts):

@@ -1,6 +1,7 @@
 // libFuzzer target: scene JSON validation, snapshot round trips, stepping and
 // CPU mesh generation. Every rejected input must fail with rylvo::Error.
 #include "mesh.hpp"
+#include "physics.hpp"
 #include "query.hpp"
 #include "world.hpp"
 #include <cstdint>
@@ -33,6 +34,18 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
       auto hit = spatial.raycast(world.camera, {0.3f, -0.2f, -1}, 20000);
       if (hit && !(hit->distance >= 0 && hit->distance <= 20000))
         __builtin_trap();
+      if (world.dynamic()) {
+        static rylvo::Physics physics; // Reused so Jolt is set up once.
+        physics.invalidate();
+        try {
+          physics.step(world, 5);
+          // A simulated scene must still be a valid scene.
+          rylvo::World::parse(world.snapshot(), world.folder);
+        } catch (const rylvo::Error &error) {
+          if (error.code != "out_of_bounds")
+            throw;
+        }
+      }
     }
   } catch (const rylvo::Error &) {
   }

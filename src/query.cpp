@@ -36,7 +36,9 @@ float enter(Vec low, Vec high, Vec origin, Vec inverse, float best) {
 }
 bool placementChanged(const Entity &a, const Entity &b) {
   return a.kind != b.kind || a.position.x != b.position.x || a.position.y != b.position.y ||
-         a.position.z != b.position.z || a.scale != b.scale || a.asset != b.asset || a.yaw != b.yaw;
+         a.position.z != b.position.z || a.scale != b.scale || a.asset != b.asset ||
+         a.yaw != b.yaw || a.rotation.x != b.rotation.x || a.rotation.y != b.rotation.y ||
+         a.rotation.z != b.rotation.z || a.rotation.w != b.rotation.w;
 }
 } // namespace
 
@@ -102,10 +104,9 @@ void Spatial::sync(const World &world) {
     body.yaw = world.yaw;
     if (e.kind == "model") {
       const auto &model = *world.models.at(e.asset);
-      float c = std::cos(e.yaw * radians), s = std::sin(e.yaw * radians);
+      auto q = e.orientation();
       auto place = [&](uint32_t index) {
-        auto p = model.vertices[index].position * e.scale;
-        return e.position + Vec{c * p.x - s * p.z, p.y, s * p.x + c * p.z};
+        return e.position + q.rotate(model.vertices[index].position * e.scale);
       };
       for (const auto &part : model.parts)
         for (int i = part.first; i + 2 < part.first + part.count; i += 3)

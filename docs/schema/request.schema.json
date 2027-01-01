@@ -317,6 +317,11 @@
         },
         "entity": {
           "additionalProperties": false,
+          "dependentRequired": {
+            "angular_velocity": [
+              "body"
+            ]
+          },
           "else": {
             "not": {
               "anyOf": [
@@ -341,10 +346,64 @@
             }
           },
           "properties": {
+            "angular_velocity": {
+              "default": [
+                0,
+                0,
+                0
+              ],
+              "description": "Spin in rad/s about world axes. Bodies only.",
+              "items": {
+                "maximum": 100,
+                "minimum": -100,
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
             "asset": {
               "description": "glTF/GLB path relative to the scene, optionally with #node. Models only.",
               "minLength": 1,
               "type": "string"
+            },
+            "body": {
+              "additionalProperties": false,
+              "description": "Makes the entity a dynamic rigid body: gravity, collisions, buoyancy. Its velocity, rotation and angular_velocity are then updated by step. Without a body, moving entities push bodies and still entities are solid scenery.",
+              "not": {
+                "required": [
+                  "mass",
+                  "density"
+                ]
+              },
+              "properties": {
+                "density": {
+                  "description": "kg/m3. Defaults: boat 300, box 600, pine 550, model 700, tower 1800, island 2000, rock 2500. Lighter than water floats.",
+                  "maximum": 30000,
+                  "minimum": 1,
+                  "type": "number"
+                },
+                "friction": {
+                  "default": 0.6,
+                  "maximum": 2,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "mass": {
+                  "description": "Mass in kg. Default: density times collision volume.",
+                  "maximum": 1000000,
+                  "minimum": 0.001,
+                  "type": "number"
+                },
+                "restitution": {
+                  "default": 0.2,
+                  "description": "Bounciness.",
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                }
+              },
+              "type": "object"
             },
             "color": {
               "default": [
@@ -386,6 +445,23 @@
               "minItems": 3,
               "type": "array"
             },
+            "rotation": {
+              "default": [
+                0,
+                0,
+                0,
+                1
+              ],
+              "description": "Orientation as a unit quaternion [x, y, z, w] about the base point.",
+              "items": {
+                "maximum": 1,
+                "minimum": -1,
+                "type": "number"
+              },
+              "maxItems": 4,
+              "minItems": 4,
+              "type": "array"
+            },
             "scale": {
               "default": 1,
               "maximum": 100,
@@ -410,7 +486,7 @@
             },
             "yaw": {
               "default": 0,
-              "description": "Heading in degrees. Models only.",
+              "description": "Heading in degrees. Models only. Simulated models fold it into rotation.",
               "maximum": 360,
               "minimum": -360,
               "type": "number"
@@ -735,7 +811,7 @@
       ],
       "type": "object",
       "title": "step",
-      "description": "Advance the simulation by a number of 1/60 s ticks. Fails without changes if an entity would leave the world."
+      "description": "Advance the simulation by a number of 1/60 s ticks. With bodies, runs rigid-body physics and returns new contacts (a, b, tick, point, impact speed in m/s). Fails without changes if an entity would leave the world."
     },
     {
       "additionalProperties": false,
