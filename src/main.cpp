@@ -1,6 +1,7 @@
 #include "render.hpp"
 #include "model.hpp"
 #include "query.hpp"
+#include "effects.hpp"
 #include "physics.hpp"
 #include "schema.hpp"
 #include "video.hpp"
@@ -225,7 +226,41 @@ struct Session {
     int columns = integer(cmd.value("columns", Json(128)), 8, 512, "columns");
     int rows = integer(cmd.value("rows", Json(std::max(8, columns * h / w))), 8, 512, "rows");
     spatial.sync(world);
-    return spatial.look(world, w, h, columns, rows);
+    auto result = spatial.look(world, w, h, columns, rows);
+    // Effects are not solid, so rays pass through them; report their particles instead.
+    View view(world, w, h);
+    auto effects = Json::array();
+    std::vector<Particle> list;
+    for (const auto &[id, e] : world.entities) {
+      if (!e.effect)
+        continue;
+      list.clear();
+      emit(world, id, e, world.tick / 60.0, list);
+      int visible = 0;
+      float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+      for (const auto &particle : list) {
+        auto p = view.project(particle.position);
+        if (!p || particle.a <= .01f)
+          continue;
+        float r = particle.size * view.focal / p->z * h * .5f;
+        if (p->x + r < 0 || p->x - r > w || p->y + r < 0 || p->y - r > h)
+          continue;
+        visible++;
+        x0 = std::min(x0, p->x - r), y0 = std::min(y0, p->y - r);
+        x1 = std::max(x1, p->x + r), y1 = std::max(y1, p->y + r);
+      }
+      Json item = {
+          {"id", id}, {"type", e.effect->type}, {"particles", list.size()}, {"visible", visible}};
+      if (visible)
+        item["bbox"] = {std::round(std::max(x0, 0.f)), std::round(std::max(y0, 0.f)),
+                        std::round(std::min(x1, float(w))), std::round(std::min(y1, float(h)))};
+      effects.push_back(item);
+    }
+    result["effects"] = effects;
+    const auto &wx = world.weather;
+    if (wx.rain > 0 || wx.snow > 0 || wx.fog > 0)
+      result["weather"] = {{"rain", wx.rain}, {"snow", wx.snow}, {"fog", wx.fog}};
+    return result;
   }
   // Entities between two consecutive ticks, for frames that fall between them.
   static World between(const World &from, const World &to, float t) {

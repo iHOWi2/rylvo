@@ -46,7 +46,10 @@ class Renderer {
     void draw(GLuint program, bool depth, GLuint palette);
   };
   std::map<std::string, ModelBatch> models;
-  GLuint modelProgram{}, modelShadow{}, paletteTexture{};
+  GLuint modelProgram{}, modelShadow{}, paletteTexture{}, particleProgram{}, particleVao{},
+      particleBuffer{};
+  std::vector<float> particleData;
+  int drawParticles(const World &world, float aspect, float focal, float flip);
   float clock = 0; // Seconds of the frame being drawn, for skinned models
   std::map<std::string, std::pair<float, std::vector<Mat4>>> poseCache;
   bool movingModels{};

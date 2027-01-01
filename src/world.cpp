@@ -8,7 +8,8 @@
 namespace rylvo {
 namespace fs = std::filesystem;
 Json catalog() {
-  return {{"pine", "billboard tree"},
+  return {{"effect", "particle effect: smoke, steam, fire, sparks, splash, dust, fountain"},
+          {"pine", "billboard tree"},
           {"rock", "stone"},
           {"boat", "rowboat"},
           {"box", "cuboid"},
@@ -133,6 +134,156 @@ std::optional<Body> body(const Json &j, const std::string &path) {
   b.restitution = number(*v, "restitution", b.restitution, 0, 1, where);
   return b;
 }
+struct Preset {
+  float rate, lifetime, size0, size1, speed, spread, gravity, drag, opacity, glow, turbulence, wind;
+  Vec color0, color1;
+  int burst;
+};
+const std::map<std::string, Preset> &presets() {
+  static const std::map<std::string, Preset> table = {
+      {"smoke",
+       {18,
+        6,
+        .6f,
+        3.2f,
+        1.2f,
+        18,
+        .35f,
+        .6f,
+        .55f,
+        0,
+        .6f,
+        1,
+        {.33f, .33f, .34f},
+        {.62f, .62f, .64f},
+        0}},
+      {"steam",
+       {25, 3, .3f, 1.8f, 1.6f, 14, .5f, .8f, .35f, 0, .5f, 1, {.92f, .93f, .95f}, {1, 1, 1}, 0}},
+      {"fire",
+       {45,
+        .9f,
+        .5f,
+        .12f,
+        1.8f,
+        12,
+        1.5f,
+        .3f,
+        .32f,
+        1,
+        .3f,
+        .3f,
+        {1, .58f, .16f},
+        {.85f, .18f, .03f},
+        0}},
+      {"sparks",
+       {30, 1.2f, .06f, .03f, 5, 35, -9.81f, .1f, 1, 1, 0, .1f, {1, .9f, .6f}, {1, .4f, .1f}, 0}},
+      {"splash",
+       {0,
+        1.1f,
+        .12f,
+        .05f,
+        4.5f,
+        40,
+        -9.81f,
+        .2f,
+        .8f,
+        0,
+        0,
+        .2f,
+        {.85f, .9f, .95f},
+        {.85f, .9f, .95f},
+        120}},
+      {"dust",
+       {12,
+        4,
+        .4f,
+        1.5f,
+        .6f,
+        60,
+        .05f,
+        .9f,
+        .35f,
+        0,
+        .4f,
+        1,
+        {.6f, .52f, .4f},
+        {.66f, .6f, .5f},
+        0}},
+      {"fountain",
+       {80,
+        1.6f,
+        .1f,
+        .08f,
+        7,
+        6,
+        -9.81f,
+        0,
+        .7f,
+        0,
+        0,
+        .2f,
+        {.82f, .88f, .95f},
+        {.82f, .88f, .95f},
+        0}}};
+  return table;
+}
+std::optional<Effect> effect(const Json &j, const std::string &kind, const std::string &path) {
+  auto v = optional(j, "effect");
+  if (kind != "effect") {
+    if (v)
+      bad(join(path, "effect"), "only entities of kind effect have an effect");
+    return std::nullopt;
+  }
+  auto where = join(path, "effect");
+  if (!v)
+    bad(where, "required for kind effect");
+  fields(*v,
+         {"type", "rate", "lifetime", "size", "speed", "spread", "gravity", "drag", "color",
+          "opacity", "glow", "turbulence", "wind", "start", "end", "burst"},
+         where);
+  const auto &type = need(*v, "type", where);
+  if (!type.is_string() || !presets().contains(type.get<std::string>()))
+    bad(join(where, "type"), "expected smoke, steam, fire, sparks, splash, dust or fountain");
+  const auto &p = presets().at(type.get<std::string>());
+  Effect e;
+  e.type = type.get<std::string>();
+  e.rate = number(*v, "rate", p.rate, 0, 2000, where);
+  e.lifetime = number(*v, "lifetime", p.lifetime, .05f, 60, where);
+  e.speed = number(*v, "speed", p.speed, 0, 100, where);
+  e.spread = number(*v, "spread", p.spread, 0, 180, where);
+  e.gravity = number(*v, "gravity", p.gravity, -50, 50, where);
+  e.drag = number(*v, "drag", p.drag, 0, 10, where);
+  e.opacity = number(*v, "opacity", p.opacity, 0, 1, where);
+  e.glow = number(*v, "glow", p.glow, 0, 1, where);
+  e.turbulence = number(*v, "turbulence", p.turbulence, 0, 10, where);
+  e.wind = number(*v, "wind", p.wind, 0, 2, where);
+  e.start = number(*v, "start", 0, 0, 86400, where);
+  e.size0 = p.size0, e.size1 = p.size1, e.color0 = p.color0, e.color1 = p.color1;
+  if (auto size = optional(*v, "size")) {
+    if (size->is_array() && size->size() == 2) {
+      e.size0 = number((*size)[0], .001f, 50, join(where, "size") + "[0]");
+      e.size1 = number((*size)[1], .001f, 50, join(where, "size") + "[1]");
+    } else
+      e.size0 = e.size1 = number(*size, .001f, 50, join(where, "size"));
+  }
+  if (auto color = optional(*v, "color")) {
+    if (color->is_array() && color->size() == 2 && (*color)[0].is_array()) {
+      e.color0 = vec((*color)[0], 0, 1, join(where, "color") + "[0]");
+      e.color1 = vec((*color)[1], 0, 1, join(where, "color") + "[1]");
+    } else
+      e.color0 = e.color1 = vec(*color, 0, 1, join(where, "color"));
+  }
+  if (auto end = optional(*v, "end")) {
+    e.end = number(*end, 0, 86400, join(where, "end"));
+    if (*e.end <= e.start)
+      bad(join(where, "end"), "must be after start");
+  }
+  e.burst = v->contains("burst") ? integer((*v)["burst"], 0, 4096, join(where, "burst")) : p.burst;
+  if (e.burst == 0 && e.rate * e.lifetime > 4096)
+    bad(where, "rate x lifetime must stay at or below 4096 live particles");
+  e.source = *v;
+  return e;
+}
 Entity entity(const Json &j, const std::string &path) {
   if (!j.is_object())
     bad(path, "expected object");
@@ -157,7 +308,7 @@ Entity entity(const Json &j, const std::string &path) {
       bad(join(path, "kind"), "unknown kind '" + kind + "'; expected one of " + kinds());
     fields(j,
            {"kind", "position", "velocity", "scale", "color", "rotation", "angular_velocity",
-            "body", "tags", "meta"},
+            "body", "tags", "meta", "effect"},
            path);
   }
   auto rotation = optional(j, "rotation");
@@ -172,6 +323,7 @@ Entity entity(const Json &j, const std::string &path) {
            vec(j, "angular_velocity", {}, -100, 100, path),
            body(j, path),
            false,
+           {},
            {},
            {},
            {}};
@@ -209,6 +361,9 @@ Entity entity(const Json &j, const std::string &path) {
       e.clips.push_back(p);
     }
   }
+  e.effect = effect(j, kind, path);
+  if (e.effect && e.body)
+    bad(join(path, "body"), "effects are not solid and cannot have a body");
   if (auto tags = optional(j, "tags")) {
     if (!tags->is_array() || tags->size() > 16)
       bad(join(path, "tags"), "expected up to 16 tags");
@@ -281,6 +436,10 @@ Track track(const Json &keys, const std::string &path,
     scalar("scale", key.scale, .01f, 100);
     scalar("sun", key.sun, -1, 1);
     scalar("daylight", key.daylight, 0, 1);
+    scalar("rain", key.rain, 0, 1);
+    scalar("snow", key.snow, 0, 1);
+    scalar("fog", key.fog, 0, 1);
+    scalar("waves", key.waves, 0, 3);
     if (key.position && std::string_view(path) == "animation.camera" && key.position->y < .1f)
       bad(join(where, "position[1]"), "must be at least 0.1 (above the water)");
     result.push_back(key);
@@ -390,6 +549,11 @@ void World::animate(double t) {
     sun = *v;
   if (auto v = sampleScalar(a.environment, &Key::daylight, t))
     daylight = *v;
+  for (auto [field, target] :
+       {std::pair{&Key::rain, &weather.rain}, std::pair{&Key::snow, &weather.snow},
+        std::pair{&Key::fog, &weather.fog}, std::pair{&Key::waves, &weather.waves}})
+    if (auto v = sampleScalar(a.environment, field, t))
+      *target = *v;
   for (const auto &[id, keys] : a.entities) {
     auto &e = entities.at(id);
     pose(id, t, e.position, e.rotation);
@@ -439,7 +603,7 @@ int integer(const Json &v, int lo, int hi, const std::string &path) {
 World World::parse(const Json &j, const fs::path &folder, const World *cache) {
   fields(j,
          {"camera", "yaw", "pitch", "roll", "sun", "daylight", "fov", "seed", "tick", "landscape",
-          "physics", "look_at", "follow", "animation", "entities"},
+          "physics", "weather", "look_at", "follow", "animation", "entities"},
          "");
   auto landscape = optional(j, "landscape");
   if (landscape && !landscape->is_boolean())
@@ -459,7 +623,22 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
           {},
           0,
           0,
+          {},
           {}};
+  if (auto weather = optional(j, "weather")) {
+    fields(*weather, {"rain", "snow", "fog", "waves", "wind"}, "weather");
+    auto &wx = w.weather;
+    wx.rain = number(*weather, "rain", 0, 0, 1, "weather");
+    wx.snow = number(*weather, "snow", 0, 0, 1, "weather");
+    wx.fog = number(*weather, "fog", 0, 0, 1, "weather");
+    wx.waves = number(*weather, "waves", 1, 0, 3, "weather");
+    if (auto wind = optional(*weather, "wind")) {
+      if (!wind->is_array() || wind->size() != 2)
+        bad("weather.wind", "expected [x, z] in m/s");
+      wx.wind = {number((*wind)[0], -50, 50, "weather.wind[0]"), 0,
+                 number((*wind)[1], -50, 50, "weather.wind[1]")};
+    }
+  }
   w.pitch = number(j, "pitch", 0, -89, 89, "");
   w.roll = number(j, "roll", 0, -180, 180, "");
   if (auto physics = optional(j, "physics")) {
@@ -548,7 +727,8 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
     if (auto c = optional(*tracks, "camera"))
       anim.camera = track(*c, "animation.camera", {"position", "yaw", "pitch", "roll", "fov"});
     if (auto e = optional(*tracks, "environment"))
-      anim.environment = track(*e, "animation.environment", {"sun", "daylight"});
+      anim.environment =
+          track(*e, "animation.environment", {"sun", "daylight", "rain", "snow", "fog", "waves"});
     if (auto list = optional(*tracks, "entities")) {
       if (!list->is_object())
         bad("animation.entities", "expected tracks by entity id");
@@ -598,6 +778,8 @@ Json World::snapshot(const fs::path &output) const {
       objects[id]["body"] = b;
       objects[id]["angular_velocity"] = e.spin;
     }
+    if (e.effect)
+      objects[id]["effect"] = e.effect->source;
     if (!e.tags.empty())
       objects[id]["tags"] = e.tags;
     if (!e.meta.is_null())
@@ -629,6 +811,12 @@ Json World::snapshot(const fs::path &output) const {
                 {"entities", objects}};
   for (const auto &[key, value] : animation.source.items())
     scene[key] = value;
+  if (!(weather == Weather{}))
+    scene["weather"] = {{"rain", weather.rain},
+                        {"snow", weather.snow},
+                        {"fog", weather.fog},
+                        {"waves", weather.waves},
+                        {"wind", {weather.wind.x, weather.wind.z}}};
   if (pitch)
     scene["pitch"] = pitch;
   if (roll)

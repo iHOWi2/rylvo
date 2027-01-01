@@ -1,4 +1,5 @@
 #include "render.hpp"
+#include "effects.hpp"
 #include <fstream>
 #include "mesh.hpp"
 #include "shaders.hpp"
@@ -292,7 +293,9 @@ void Renderer::frame(const World &world, int w, int h, float seconds, bool moved
                       reflectedEye.y != world.camera.y || reflectedEye.z != world.camera.z;
   float angle = world.yaw * .017453293f;
   float focal = 1.f / std::tan(world.fov * .008726646f);
-  for (auto p : {mesh, sky, shadow, reflection, modelProgram, modelShadow}) {
+  if (!particleProgram)
+    particleProgram = program(shaders::particle, shaders::particleSurface);
+  for (auto p : {mesh, sky, shadow, reflection, modelProgram, modelShadow, particleProgram}) {
     if (!p || ((p == modelProgram || p == modelShadow) && models.empty()) ||
         ((p == shadow || p == modelShadow) && !updateShadow) || (p == reflection && !updateMirror))
       continue;
@@ -304,6 +307,8 @@ void Renderer::frame(const World &world, int w, int h, float seconds, bool moved
     glUniform1f(glGetUniformLocation(p, "daylight"), world.daylight);
     glUniform3f(glGetUniformLocation(p, "eye"), world.camera.x, world.camera.y, world.camera.z);
     glUniform2f(glGetUniformLocation(p, "rotation"), std::cos(angle), std::sin(angle));
+    glUniform1f(glGetUniformLocation(p, "murk"), world.weather.fog);
+    glUniform1f(glGetUniformLocation(p, "waves"), world.weather.waves);
     auto axes = world.basis();
     glUniform3f(glGetUniformLocation(p, "camRight"), axes.right.x, axes.right.y, axes.right.z);
     glUniform3f(glGetUniformLocation(p, "camUp"), axes.up.x, axes.up.y, axes.up.z);
@@ -339,6 +344,7 @@ void Renderer::frame(const World &world, int w, int h, float seconds, bool moved
     mirror.bind(w / 2, h / 2);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     draw(reflection, -1);
+    drawParticles(world, aspect, focal, -1);
     checkGL("reflection");
     reflectedEye = world.camera;
     reflectedYaw = world.yaw;
@@ -372,6 +378,7 @@ void Renderer::frame(const World &world, int w, int h, float seconds, bool moved
   glBindVertexArray(scenery.vao);
   glDrawArrays(GL_TRIANGLES, 0, 3);
   glDepthFunc(GL_LESS);
+  drawParticles(world, aspect, focal, 1);
 #ifdef __ANDROID__
   const GLenum depth = GL_DEPTH_ATTACHMENT;
   Context::invalidate(GL_FRAMEBUFFER, 1, &depth);
@@ -403,6 +410,56 @@ std::string base64(const std::vector<unsigned char> &bytes) {
   return out;
 }
 } // namespace
+int Renderer::drawParticles(const World &world, float aspect, float focal, float flip) {
+  static std::vector<Particle> list;
+  particles(world, clock, list);
+  if (list.empty())
+    return 0;
+  if (list.size() > 200000)
+    list.resize(200000);
+  // Back to front along the view, for correct blending.
+  auto axes = world.basis();
+  auto depth = [&](const Particle &p) {
+    Vec d{p.position.x - world.camera.x, p.position.y * flip - world.camera.y,
+          p.position.z - world.camera.z};
+    return d.x * axes.forward.x + d.y * axes.forward.y + d.z * axes.forward.z;
+  };
+  std::sort(list.begin(), list.end(),
+            [&](const Particle &a, const Particle &b) { return depth(a) > depth(b); });
+  particleData.clear();
+  for (const auto &p : list)
+    particleData.insert(particleData.end(), {p.position.x, p.position.y, p.position.z, p.size, p.r,
+                                             p.g, p.b, p.a, p.stretch, p.glow});
+  if (!particleVao) {
+    glGenVertexArrays(1, &particleVao);
+    glGenBuffers(1, &particleBuffer);
+    glBindVertexArray(particleVao);
+    glBindBuffer(GL_ARRAY_BUFFER, particleBuffer);
+    const int sizes[] = {4, 4, 2}, offsets[] = {0, 4, 8};
+    for (GLuint slot = 0; slot < 3; slot++) {
+      glEnableVertexAttribArray(slot);
+      glVertexAttribPointer(slot, sizes[slot], GL_FLOAT, GL_FALSE, 10 * sizeof(float),
+                            reinterpret_cast<const void *>(size_t(offsets[slot]) * sizeof(float)));
+      glVertexAttribDivisor(slot, 1);
+    }
+  }
+  glBindVertexArray(particleVao);
+  glBindBuffer(GL_ARRAY_BUFFER, particleBuffer);
+  glBufferData(GL_ARRAY_BUFFER, particleData.size() * sizeof(float), particleData.data(),
+               GL_STREAM_DRAW);
+  glUseProgram(particleProgram);
+  glUniform1f(glGetUniformLocation(particleProgram, "aspect"), aspect);
+  glUniform1f(glGetUniformLocation(particleProgram, "mirror"), flip);
+  glUniform1f(glGetUniformLocation(particleProgram, "focal"), focal);
+  glEnable(GL_DEPTH_TEST);
+  glDepthMask(GL_FALSE);
+  glEnable(GL_BLEND);
+  glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+  glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, GLsizei(list.size()));
+  glDisable(GL_BLEND);
+  glDepthMask(GL_TRUE);
+  return int(list.size());
+}
 std::vector<unsigned char> encodePng(int w, int h, const unsigned char *rgba, bool bottomUp) {
   stbi_flip_vertically_on_write(bottomUp);
   std::vector<unsigned char> png;

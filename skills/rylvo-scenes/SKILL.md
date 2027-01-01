@@ -19,7 +19,7 @@ Rylvo is a deterministic 3D engine driven by JSON. A scene is one JSON object; e
  "entities": {"boat": {"kind": "boat", "position": [0, 0, 0]},
               "crate": {"kind": "box", "position": [3, 0, -2], "scale": 0.8, "color": [0.8, 0.5, 0.3]}}}
 ```
-Kinds: `boat`, `box`, `island`, `pine`, `rock`, `tower`, `woodland`, `model` (glTF/GLB via `asset`). Limits: 512 entities, 48 islands+woodlands, positions within +-10000, scale 0.01 to 100.
+Kinds: `boat`, `box`, `effect` (particles, see rylvo-effects), `island`, `pine`, `rock`, `tower`, `woodland`, `model` (glTF/GLB via `asset`). Limits: 512 entities, 48 islands+woodlands, positions within +-10000, scale 0.01 to 100.
 
 ## Workflow that works
 1. `version` once to learn ops, kinds and limits; `schema` for the exact JSON Schema.

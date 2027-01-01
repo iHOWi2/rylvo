@@ -145,3 +145,7 @@ The camera can tilt (`pitch`) and bank (`roll`), aim with `look_at`, chase an en
 - Inside `batch`, failures are reported as `requests[i]: ...` with the inner code; scene edits and queries are allowed, side effects (save, render, record, bench), history and checkpoint ops are not.
 - Entities may carry `tags` (filter with `query {"tag": ...}`) and `meta`, any JSON object up to 16 KiB.
 - `rylvo serve scene.json --journal log.jsonl` appends every request and reply; `rylvo replay scene.json log.jsonl` runs the requests again and lists mismatches (timings of render, bench and record are not compared). Replays of deterministic sessions match exactly.
+
+## Effects and weather
+
+Entities of kind `effect` emit smoke, steam, fire, sparks, splashes, dust or fountains; `weather` adds rain, snow, fog, wind and wave strength. See [effects.md](effects.md).

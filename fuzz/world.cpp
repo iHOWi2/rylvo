@@ -1,9 +1,11 @@
 // libFuzzer target: scene JSON validation, snapshot round trips, stepping and
 // CPU mesh generation. Every rejected input must fail with rylvo::Error.
+#include "effects.hpp"
 #include "mesh.hpp"
 #include "physics.hpp"
 #include "query.hpp"
 #include "world.hpp"
+#include <cmath>
 #include <cstdint>
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
@@ -25,6 +27,13 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
       auto mesh = rylvo::geometry(world, false, landscape);
       if (landscape < 0 || size_t(landscape) > mesh.size())
         __builtin_trap();
+      std::vector<rylvo::Particle> particles; // Every particle must be finite.
+      for (double t : {0.0, 1.37, 30.0}) {
+        rylvo::particles(world, t, particles);
+        for (const auto &p : particles)
+          if (!std::isfinite(p.position.x + p.position.y + p.position.z + p.size + p.a))
+            __builtin_trap();
+      }
       rylvo::Spatial spatial;
       spatial.sync(world);
       auto view = spatial.look(world, 160, 90, 16, 9);
