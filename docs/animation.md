@@ -69,6 +69,6 @@ glTF/GLB files with skins or animated nodes keep their hierarchy and clips. `mod
 
 - **Blending.** Up to 8 layers blend per joint: translations and scales by weight, rotations by normalised weighted quaternions. If the weights add up to more than 1 they are normalised; below 1 the rest pose fills the remainder, so a single fading layer eases back to the rest pose.
 - **Interpolation.** Linear (slerp for rotations), step and cubic spline, as in glTF. Morph-target weight channels are ignored.
-- **Rendering.** Skinning runs on the GPU with up to 1024 joints and four weights per vertex; every mesh of an animated file follows its node, so doors, propellers and wheels animate too. Recorded frames use the exact frame time.
+- **Rendering.** Skinning runs on the GPU with up to 1024 joints and four weights per vertex. Culling and shadows use a box that always holds the current pose (each joint's vertex box moved by its matrix), so clips that carry a model far from its rest pose stay visible; every mesh of an animated file follows its node, so doors, propellers and wheels animate too. Recorded frames use the exact frame time.
 - **Queries and physics.** `look`, `pick` and `raycast` see the current pose. Physics uses the rest pose.
 - A `#node` selection bakes that node statically, without animation.

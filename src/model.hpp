@@ -68,6 +68,8 @@ struct Model {
   std::vector<Joint> joints;
   std::vector<Clip> clips;
   int ignoredChannels = 0; // Morph-target weights are not supported
+  // Bind-space box of the vertices each joint moves (low > high when it moves none).
+  std::vector<std::pair<Vec, Vec>> jointBounds;
 
   explicit Model(const std::filesystem::path &path);
   size_t bytes() const;
@@ -78,6 +80,10 @@ struct Model {
   std::vector<Layer> layers(const std::vector<ClipPlayback> &playback, double seconds) const;
   // Joint matrices for a pose; weights above 1 are normalised, below 1 the rest pose fills in.
   void palette(const std::vector<Layer> &layers, std::vector<Mat4> &out) const;
+  // Box that surely holds the posed model: the union of each joint's box moved by
+  // its matrix. Blended vertices lie in the hull of their joints' images, so it is
+  // conservative for any pose, at a cost proportional to the joint count.
+  void posedBounds(const std::vector<Mat4> &palette, Vec &low, Vec &high) const;
   // Bind vertices moved by a palette.
   void pose(const std::vector<Mat4> &palette, std::vector<Vec> &positions,
             std::vector<Vec> *normals = nullptr) const;

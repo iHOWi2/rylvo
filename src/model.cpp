@@ -523,6 +523,16 @@ Model::Model(const fs::path &source) try {
   if (animate) {
     importer.rig(*data);
     bind = vertices;
+    jointBounds.assign(joints.size(), {Vec{1e30f, 1e30f, 1e30f}, Vec{-1e30f, -1e30f, -1e30f}});
+    for (size_t i = 0; i < bind.size(); ++i)
+      for (int k = 0; k < 4; k++) {
+        if (jointWeight[i][k] <= 0)
+          continue;
+        auto &[lo, hi] = jointBounds[size_t(jointIndex[i][k])];
+        Vec p = bind[i].position;
+        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+      }
     std::vector<Mat4> rest;
     palette({}, rest);
     std::vector<Vec> positions, normals;
@@ -673,11 +683,44 @@ void Model::palette(const std::vector<Layer> &layers, std::vector<Mat4> &out) co
   for (size_t j = 0; j < joints.size(); ++j)
     out[j] = global[joints[j].node] * joints[j].inverseBind;
 }
+void Model::posedBounds(const std::vector<Mat4> &palette, Vec &low, Vec &high) const {
+  low = {1e30f, 1e30f, 1e30f};
+  high = {-1e30f, -1e30f, -1e30f};
+  for (size_t j = 0; j < jointBounds.size() && j < palette.size(); ++j) {
+    const auto &[lo, hi] = jointBounds[j];
+    if (lo.x > hi.x)
+      continue;
+    const auto &m = palette[j];
+    // Arvo's method: each output axis sums the smaller and larger of every term, computed
+    // from the box corners directly so huge boxes keep their small edges exact.
+    float lower[3], upper[3], a[3] = {lo.x, lo.y, lo.z}, b[3] = {hi.x, hi.y, hi.z};
+    for (int r = 0; r < 3; r++) {
+      lower[r] = upper[r] = m.m[12 + r];
+      for (int c = 0; c < 3; c++) {
+        float p = m.m[c * 4 + r] * a[c], q = m.m[c * 4 + r] * b[c];
+        lower[r] += std::min(p, q);
+        upper[r] += std::max(p, q);
+      }
+    }
+    low = {std::min(low.x, lower[0]), std::min(low.y, lower[1]), std::min(low.z, lower[2])};
+    high = {std::max(high.x, upper[0]), std::max(high.y, upper[1]), std::max(high.z, upper[2])};
+  }
+  if (low.x > high.x)
+    low = high = {};
+}
 void Model::pose(const std::vector<Mat4> &palette, std::vector<Vec> &positions,
                  std::vector<Vec> *normals) const {
   positions.resize(bind.size());
   if (normals)
     normals->resize(bind.size());
+  if (palette.size() < joints.size()) // Not a palette of this model: leave the bind pose.
+    for (size_t i = 0; i < bind.size(); ++i) {
+      positions[i] = bind[i].position;
+      if (normals)
+        (*normals)[i] = bind[i].normal;
+    }
+  if (palette.size() < joints.size())
+    return;
   for (size_t i = 0; i < bind.size(); ++i) {
     Vec p{}, n{};
     for (int k = 0; k < 4; k++) {
