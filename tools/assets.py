@@ -26,7 +26,7 @@ from urllib.parse import quote, urlsplit
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-AGENT = 'Rylvo/0.13 (https://github.com/iHOWi2/rylvo; 3D asset browser)'
+AGENT = 'Rylvo/0.14 (https://github.com/iHOWi2/rylvo; 3D asset browser)'
 HOSTS = ('api.polyhaven.com', 'dl.polyhaven.org', 'ambientcg.com', 'acg-download.struffelproductions.com',
          'raw.githubusercontent.com', 'api.sketchfab.com')
 KHRONOS = 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/'

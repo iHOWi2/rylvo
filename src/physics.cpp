@@ -114,6 +114,7 @@ struct Physics::Impl {
   std::vector<std::string> names; // Entity id by body user data
   std::map<std::string, BodyID> bodies;
   std::map<std::string, float> buoyancy; // Water density / body density
+  std::map<std::string, float> areas;    // Cross-section of dynamic bodies for wind drag
   std::map<std::string, RefConst<Shape>> shapes;
   // Model objects behind cached model shapes, kept alive so their address (part of the
   // key) stays unique; a reload makes a new object and therefore a new shape.
@@ -228,6 +229,7 @@ struct Physics::Impl {
     names.clear();
     bodies.clear();
     buoyancy.clear();
+    areas.clear();
     auto &api = system->GetBodyInterface();
     // The seabed: a broad slab whose top is at physics.seabed.
     BodyCreationSettings floor(new BoxShape(Vec3(10000, 1, 10000)),
@@ -295,6 +297,7 @@ struct Physics::Impl {
         settings.mLinearDamping = 0;
         settings.mAngularDamping = .05f;
         buoyancy[id] = world.physics.waterDensity * volume / mass;
+        areas[id] = std::pow(volume, 2.f / 3.f);
       }
       bodies[id] = api.CreateAndAddBody(settings, dynamic ? EActivation::Activate
                                                           : EActivation::DontActivate);
@@ -327,21 +330,68 @@ Json Physics::step(World &world, int frames) {
   constexpr float dt = 1.f / 60;
   // Kinematic entities follow exactly the same per-tick sums as World::step.
   std::map<std::string, Vec> paths;
+  std::map<std::string, Quat> turns;
+  std::vector<std::string> children; // Attached movers, parents first
   for (const auto &[id, e] : world.entities)
-    if (!e.body && !e.effect && e.moving())
+    if (!e.body && !e.effect && e.moving()) {
       paths[id] = e.position;
+      turns[id] = e.orientation();
+    }
+  for (int depth = 0; depth < 17; depth++)
+    for (const auto &[id, e] : world.entities) {
+      int d = 0;
+      for (auto at = e.parent; !at.empty(); at = world.entities.at(at).parent)
+        d++;
+      if (d == depth + 1 && paths.contains(id))
+        children.push_back(id);
+    }
   auto gravity = s.system->GetGravity();
   for (int n = 0; n < frames; n++) {
     for (auto &[id, p] : paths) {
       const auto &e = world.entities.at(id);
+      if (!e.parent.empty())
+        continue;
       auto q = e.orientation();
       if (e.animated) // Tracks drive animated entities; they push bodies like any mover.
         world.pose(id, (world.tick + n + 1) / 60.0, p, q);
       else
         p = p + e.velocity * (1.f / 60.f);
+      turns[id] = q;
       api.MoveKinematic(s.bodies.at(id), RVec3(p.x, p.y, p.z),
                         JPH::Quat(q.x, q.y, q.z, q.w).Normalized(), dt);
     }
+    for (const auto &id : children) { // Attached entities ride on their parent, body or not
+      const auto &e = world.entities.at(id);
+      const auto &parent = world.entities.at(e.parent);
+      Vec pp = parent.position;
+      Quat pq = parent.orientation();
+      if (auto path = paths.find(e.parent); path != paths.end()) {
+        pp = path->second;
+        pq = turns.at(e.parent);
+      } else if (parent.body) {
+        auto body = s.bodies.at(e.parent);
+        auto bp = api.GetPosition(body);
+        auto bq = api.GetRotation(body);
+        pp = {float(bp.GetX()), float(bp.GetY()), float(bp.GetZ())};
+        pq = {bq.GetX(), bq.GetY(), bq.GetZ(), bq.GetW()};
+      }
+      Quat q = pq * e.localRotation;
+      Vec p = pp + pq.rotate(e.local);
+      paths[id] = p;
+      turns[id] = q;
+      Quat shown = e.kind == "model" ? q * yawQuat(e.yaw) : q;
+      api.MoveKinematic(s.bodies.at(id), RVec3(p.x, p.y, p.z),
+                        JPH::Quat(shown.x, shown.y, shown.z, shown.w).Normalized(), dt);
+    }
+    if (world.physics.wind > 0 && (world.weather.wind.x || world.weather.wind.z))
+      for (const auto &[id, area] : s.areas) { // Quadratic air drag toward the wind
+        auto body = s.bodies.at(id);
+        auto v = api.GetLinearVelocity(body);
+        Vec3 relative(world.weather.wind.x - v.GetX(), -v.GetY(), world.weather.wind.z - v.GetZ());
+        float speed = relative.Length();
+        if (speed > 1e-4f)
+          api.AddForce(body, relative * (.5f * 1.2f * world.physics.wind * area * speed));
+      }
     if (world.physics.waterDensity > 0)
       for (const auto &[id, factor] : s.buoyancy) {
         auto body = s.bodies.at(id);

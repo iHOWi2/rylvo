@@ -296,7 +296,7 @@ Entity entity(const Json &j, const std::string &path) {
   if (kind == "model") {
     fields(j,
            {"kind", "position", "velocity", "scale", "color", "asset", "yaw", "rotation",
-            "angular_velocity", "body", "clips", "tags", "meta", "material"},
+            "angular_velocity", "body", "clips", "tags", "meta", "material", "parent"},
            path);
     const auto &a = need(j, "asset", path);
     if (!a.is_string() || a.get_ref<const std::string &>().empty() ||
@@ -309,7 +309,7 @@ Entity entity(const Json &j, const std::string &path) {
       bad(join(path, "kind"), "unknown kind '" + kind + "'; expected one of " + kinds());
     fields(j,
            {"kind", "position", "velocity", "scale", "color", "rotation", "angular_velocity",
-            "body", "tags", "meta", "effect", "variant"},
+            "body", "tags", "meta", "effect", "variant", "parent"},
            path);
   }
   auto rotation = optional(j, "rotation");
@@ -324,6 +324,9 @@ Entity entity(const Json &j, const std::string &path) {
            vec(j, "angular_velocity", {}, -100, 100, path),
            body(j, path),
            false,
+           {},
+           {},
+           {},
            {},
            {},
            {},
@@ -393,6 +396,17 @@ Entity entity(const Json &j, const std::string &path) {
         variant->get<double>() > 4294967295.0)
       bad(join(path, "variant"), "expected an integer from 0 to 4294967295");
     e.variant = variant->get<uint32_t>();
+  }
+  if (auto parent = optional(j, "parent")) {
+    if (!parent->is_string() || parent->get_ref<const std::string &>().empty())
+      bad(join(path, "parent"), "expected the id of an entity");
+    if (e.body)
+      bad(join(path, "parent"), "bodies are simulated and cannot be attached to a parent");
+    if (e.velocity.x || e.velocity.y || e.velocity.z)
+      bad(join(path, "velocity"), "attached entities move with their parent; remove the velocity");
+    e.parent = parent->get<std::string>();
+    e.local = e.position;
+    e.localRotation = e.rotation;
   }
   if (auto material = optional(j, "material")) {
     checkMaterial(*material, join(path, "material"));
@@ -623,6 +637,7 @@ void World::animate(double t) {
             }))
       e.color = *v;
   }
+  resolveParents(); // Attached entities follow their (possibly animated) parents
   if (auto v = samplePosition(a.camera, t)) {
     camera = *v;
     // Spline overshoot is clipped: never under water, never outside the world.
@@ -665,7 +680,8 @@ int integer(const Json &v, int lo, int hi, const std::string &path) {
 World World::parse(const Json &j, const fs::path &folder, const World *cache) {
   fields(j,
          {"camera", "yaw", "pitch", "roll", "sun", "daylight", "fov", "seed", "tick", "landscape",
-          "physics", "weather", "sky", "grade", "look_at", "follow", "animation", "entities"},
+          "physics", "weather", "sky", "grade", "triggers", "look_at", "follow", "animation",
+          "entities"},
          "");
   auto landscape = optional(j, "landscape");
   if (landscape && !landscape->is_boolean())
@@ -706,11 +722,12 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
   w.pitch = number(j, "pitch", 0, -89, 89, "");
   w.roll = number(j, "roll", 0, -180, 180, "");
   if (auto physics = optional(j, "physics")) {
-    fields(*physics, {"gravity", "water_density", "seabed"}, "physics");
+    fields(*physics, {"gravity", "water_density", "seabed", "wind"}, "physics");
     auto &p = w.physics;
     p.gravity = number(*physics, "gravity", p.gravity, 0, 100, "physics");
     p.waterDensity = number(*physics, "water_density", p.waterDensity, 0, 20000, "physics");
     p.seabed = number(*physics, "seabed", p.seabed, -1000, -.5f, "physics");
+    p.wind = number(*physics, "wind", p.wind, 0, 10, "physics");
   }
   if (w.camera.y < 0.1f)
     bad("camera[1]", "must be at least 0.1 (the camera must stay above the water)");
@@ -773,6 +790,23 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
     if ((kind == "island" || kind == "woodland") && ++islands > 48)
       throw Error("limit", path + ": at most 48 islands and woodlands");
   }
+  for (const auto &[id, e] : w.entities) {
+    if (e.parent.empty())
+      continue;
+    auto path = "entities." + id + ".parent";
+    if (!w.entities.contains(e.parent))
+      bad(path, "unknown entity " + e.parent);
+    std::string at = e.parent;
+    for (int depth = 1; !at.empty(); depth++) {
+      if (at == id)
+        bad(path, "an entity cannot be its own ancestor");
+      if (depth > 16)
+        bad(path, "at most 16 levels of parents");
+      at = w.entities.at(at).parent;
+    }
+  }
+  if (auto triggers = optional(j, "triggers"))
+    parseTriggers(*triggers, w);
   if (auto grade = optional(j, "grade"))
     w.grade = parseGrade(*grade, folder, cache ? &cache->grade : nullptr);
   if (auto sky = optional(j, "sky")) {
@@ -839,6 +873,8 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
           bad(path, "bodies are simulated and cannot be animated");
         if (e.velocity.x || e.velocity.y || e.velocity.z)
           bad(path, "remove the entity's velocity; the track sets its position");
+        if (!e.parent.empty())
+          bad(path, "attached entities follow their parent; animate the parent instead");
         anim.entities[id] = track(keys, path, {"position", "rotation", "scale", "color"});
         e.animated = true;
       }
@@ -869,12 +905,14 @@ Json World::snapshot(const fs::path &output) const {
   auto objects = Json::object();
   for (const auto &[id, e] : entities) {
     objects[id] = {{"kind", e.kind},
-                   {"position", e.position},
+                   {"position", e.parent.empty() ? e.position : e.local},
                    {"velocity", e.velocity},
                    {"scale", e.scale},
                    {"color", e.color}};
-    if (!e.rotation.identity())
-      objects[id]["rotation"] = e.rotation;
+    if (const auto &r = e.parent.empty() ? e.rotation : e.localRotation; !r.identity())
+      objects[id]["rotation"] = r;
+    if (!e.parent.empty())
+      objects[id]["parent"] = e.parent;
     if (e.body) {
       Json b = {{"friction", e.body->friction}, {"restitution", e.body->restitution}};
       if (e.body->mass)
@@ -924,6 +962,8 @@ Json World::snapshot(const fs::path &output) const {
                 {"entities", objects}};
   for (const auto &[key, value] : animation.source.items())
     scene[key] = value;
+  if (!triggers.empty())
+    scene["triggers"] = triggerSnapshot(*this);
   if (!grade.source.is_null()) {
     scene["grade"] = grade.source;
     if (grade.source.contains("lut") && !output.empty())
@@ -950,6 +990,8 @@ Json World::snapshot(const fs::path &output) const {
     scene["physics"] = {{"gravity", physics.gravity},
                         {"water_density", physics.waterDensity},
                         {"seabed", physics.seabed}};
+  if (physics.wind)
+    scene["physics"]["wind"] = physics.wind;
   return scene;
 }
 bool World::dynamic() const {
