@@ -58,8 +58,8 @@ with tempfile.TemporaryDirectory() as tmp:
 
     class Session:
         def __init__(self, scene):
-            (tmp / 'scene.json').write_text(json.dumps(scene))
-            self.proc = subprocess.Popen([exe, 'serve', 'scene.json'], cwd=tmp, text=True,
+            (tmp / 'scene.json').write_text(json.dumps(scene), encoding='utf-8')
+            self.proc = subprocess.Popen([exe, 'serve', 'scene.json'], cwd=tmp, text=True, encoding='utf-8',
                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 
         def __call__(self, op, ok=True, **args):
