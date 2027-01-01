@@ -393,6 +393,8 @@ void Renderer::frame(const World &world, int w, int h, double seconds, bool move
     glBindFramebuffer(GL_FRAMEBUFFER, image.fbo);
   }
   post(world, w, h);
+  if (showHud)
+    drawHud(world, w, h);
   checkGL("frame");
   lastTick = world.tick;
 }
@@ -585,6 +587,231 @@ void Renderer::post(const World &world, int w, int h) {
   glEnable(GL_DEPTH_TEST);
   shown = graded.fbo;
 }
+
+void Renderer::drawHud(const World &world, int w, int h) {
+  auto items = layoutHud(world, w, h);
+  if (items.empty())
+    return;
+  if (!hudProgram) {
+    hudProgram = program(shaders::hudVertex, shaders::hudFragment);
+    glGenVertexArrays(1, &hudVao);
+    glGenBuffers(1, &hudVbo);
+    glBindVertexArray(hudVao);
+    glBindBuffer(GL_ARRAY_BUFFER, hudVbo);
+    const int stride = 18 * sizeof(float);
+    const int sizes[] = {2, 2, 4, 4, 4, 2};
+    size_t at = 0;
+    for (int i = 0; i < 6; i++) {
+      glEnableVertexAttribArray(GLuint(i));
+      glVertexAttribPointer(GLuint(i), sizes[i], GL_FLOAT, GL_FALSE, stride,
+                            reinterpret_cast<void *>(at * sizeof(float)));
+      at += size_t(sizes[i]);
+    }
+  }
+  struct Batch {
+    GLuint texture;
+    int first, count;
+  };
+  std::vector<float> v;
+  std::vector<Batch> batches;
+  GLuint current = 0;
+  auto texture = [&](GLuint t) {
+    if (batches.empty() || t != current) {
+      batches.push_back({t, int(v.size() / 18), 0});
+      current = t;
+    }
+  };
+  using C = std::array<float, 4>;
+  auto quad = [&](float x, float y, float qw, float qh, float u0, float v0, float u1, float v1,
+                  C color, C border, float mode, float a, float b, float soft) {
+    const float corners[6][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 0}, {1, 1}, {0, 1}};
+    for (auto [cx, cy] : corners) {
+      float vals[18] = {x + cx * qw,
+                        y + cy * qh,
+                        u0 + (u1 - u0) * cx,
+                        v0 + (v1 - v0) * cy,
+                        color[0],
+                        color[1],
+                        color[2],
+                        color[3],
+                        border[0],
+                        border[1],
+                        border[2],
+                        border[3],
+                        mode,
+                        a,
+                        b,
+                        soft,
+                        qw,
+                        qh};
+      v.insert(v.end(), vals, vals + 18);
+    }
+    batches.back().count += 6;
+  };
+  auto fade = [](C c, float o) { return C{c[0], c[1], c[2], c[3] * o}; };
+  auto fontTexture = [&](const Font &font) {
+    auto found = fontTextures.find(&font);
+    if (found != fontTextures.end())
+      return found->second;
+    GLuint t;
+    glGenTextures(1, &t);
+    glBindTexture(GL_TEXTURE_2D, t);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, font.atlas.width, font.atlas.height, 0, GL_RGBA,
+                 GL_UNSIGNED_BYTE, font.atlas.bytes.data());
+    fontTextures[&font] = t;
+    return t;
+  };
+  auto imageTexture = [&](const std::shared_ptr<const Pixels> &image) {
+    auto found = imageTextures.find(image.get());
+    if (found != imageTextures.end())
+      return found->second.second;
+    GLuint t;
+    glGenTextures(1, &t);
+    glBindTexture(GL_TEXTURE_2D, t);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, image->width, image->height, 0, GL_RGBA,
+                 GL_UNSIGNED_BYTE, image->bytes.data());
+    imageTextures[image.get()] = {image, t};
+    return t;
+  };
+  for (const auto &item : items) {
+    const auto &e = *item.element;
+    const auto &s = e.style;
+    float k = item.scale, o = e.opacity;
+    const Font &font =
+        s.font == "body" || s.font == "display" ? builtinFont(s.font) : *world.hud.fonts.at(s.font);
+    GLuint atlas = fontTexture(font);
+    auto rect = [&](float x, float y, float rw, float rh, C fill, C border, float radius,
+                    float bw) {
+      texture(0);
+      if (s.shadow > 0 && fill[3] + border[3] > 0) {
+        float spread = 10 * k;
+        quad(x - spread, y - spread + 4 * k, rw + 2 * spread, rh + 2 * spread, 0, 0, 1, 1,
+             C{0, 0, 0, .55f * s.shadow * o * std::max(fill[3], border[3])}, C{0, 0, 0, 0}, 0,
+             radius + spread, 0, 2.5f * spread);
+      }
+      quad(x, y, rw, rh, 0, 0, 1, 1, fade(fill, o), fade(border, o), 0, radius, bw, 1);
+    };
+    auto text = [&](const std::string &str, float x, float y, float boxW, float size, C color,
+                    const std::string &align) {
+      texture(atlas);
+      float px = size * k, scale = px / font.base, line = font.lineHeight(size) * k;
+      float top = y;
+      size_t start = 0;
+      while (start <= str.size()) {
+        auto end = str.find('\n', start);
+        auto row = str.substr(start, end == std::string::npos ? std::string::npos : end - start);
+        float tw = font.width(row, size) * k;
+        float pen = align == "center" ? x + (boxW - tw) / 2 : align == "right" ? x + boxW - tw : x;
+        float baseline = top + font.ascent * scale;
+        for (uint32_t c : codepoints(row)) {
+          auto it = font.glyphs.find(c);
+          if (it == font.glyphs.end())
+            it = font.glyphs.find('?');
+          const auto &g = it->second;
+          if (g.w > 0)
+            quad(pen + g.x0 * scale, baseline + g.y0 * scale, g.w * scale, g.h * scale, g.u0, g.v0,
+                 g.u1, g.v1, fade(color, o), fade(s.outlineColor, o), 1, s.outline, s.weight, 1);
+          pen += g.advance * scale;
+        }
+        top += line;
+        if (end == std::string::npos)
+          break;
+        start = end + 1;
+      }
+    };
+    float x = item.x, y = item.y, iw = item.w, ih = item.h, r = s.radius * k,
+          bw = s.borderWidth * k;
+    if (e.type == "panel") {
+      rect(x, y, iw, ih, s.background, s.border, r, bw);
+    } else if (e.type == "text") {
+      float pad = e.panel ? e.size * .4f * k : 0;
+      if (e.panel)
+        rect(x, y, iw, ih, s.background, s.border, r, bw);
+      text(item.text, x + pad, y + pad, iw - 2 * pad, e.size, s.text, e.align);
+    } else if (e.type == "bar") {
+      float radius = std::min(r, ih / 2);
+      rect(x, y, iw, ih, s.background, s.border, radius, bw);
+      float f = float(std::clamp(item.value / item.max, 0.0, 1.0)), inset = std::max(bw, 2 * k);
+      if (f > 0) {
+        texture(0);
+        quad(x + inset, y + inset, (iw - 2 * inset) * f, ih - 2 * inset, 0, 0, 1, 1,
+             fade(s.fill, o), C{0, 0, 0, 0}, 0, std::max(radius - inset, 0.f), 0, 1);
+      }
+      if (!item.text.empty())
+        text(item.text, x, y + (ih - font.lineHeight(e.height * .72f) * k) / 2, iw, e.height * .72f,
+             s.text, "center");
+    } else if (e.type == "image") {
+      texture(imageTexture(world.hud.images.at(e.file)));
+      quad(x, y, iw, ih, 0, 0, 1, 1, C{1, 1, 1, o}, C{0, 0, 0, 0}, 2, 0, 0, 1);
+    } else if (e.type == "crosshair") {
+      C c = s.text;
+      float t = std::max(2 * k, iw / 10);
+      texture(0);
+      if (e.shape == "dot")
+        quad(x + iw * .35f, y + ih * .35f, iw * .3f, ih * .3f, 0, 0, 1, 1, fade(c, o),
+             C{0, 0, 0, 0}, 0, iw, 0, 1);
+      else if (e.shape == "circle")
+        quad(x, y, iw, ih, 0, 0, 1, 1, C{0, 0, 0, 0}, fade(c, o), 0, iw, t, 1);
+      else {
+        float gap = iw * .18f, arm = iw / 2 - gap;
+        quad(x, y + ih / 2 - t / 2, arm, t, 0, 0, 1, 1, fade(c, o), C{0, 0, 0, 0}, 0, t / 2, 0, 1);
+        quad(x + iw - arm, y + ih / 2 - t / 2, arm, t, 0, 0, 1, 1, fade(c, o), C{0, 0, 0, 0}, 0,
+             t / 2, 0, 1);
+        quad(x + iw / 2 - t / 2, y, t, arm, 0, 0, 1, 1, fade(c, o), C{0, 0, 0, 0}, 0, t / 2, 0, 1);
+        quad(x + iw / 2 - t / 2, y + ih - arm, t, arm, 0, 0, 1, 1, fade(c, o), C{0, 0, 0, 0}, 0,
+             t / 2, 0, 1);
+      }
+    } else if (e.type == "button") {
+      C fill = item.pressed ? s.accent : s.background;
+      rect(x, y, iw, ih, fill, s.border, std::max(iw, ih), std::max(bw, 2 * k));
+      if (!item.text.empty())
+        text(item.text, x, y + (ih - font.lineHeight(iw / k * .36f) * k) / 2, iw, iw / k * .36f,
+             s.text, "center");
+    } else if (e.type == "joystick") {
+      rect(x, y, iw, ih,
+           C{s.background[0], s.background[1], s.background[2], s.background[3] * .7f}, s.border,
+           iw, std::max(bw, 2 * k));
+      float knob = iw * .22f, travel = iw / 2 - knob;
+      float cx = x + iw / 2 + item.knobX * travel, cy = y + ih / 2 + item.knobY * travel;
+      rect(cx - knob, cy - knob, 2 * knob, 2 * knob, s.accent, s.border, knob, std::max(bw, 2 * k));
+    }
+  }
+  glBindFramebuffer(GL_FRAMEBUFFER, shown);
+  glViewport(0, 0, w, h);
+  glDisable(GL_DEPTH_TEST);
+  glDisable(GL_CULL_FACE);
+  glEnable(GL_BLEND);
+  glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+  glUseProgram(hudProgram);
+  glUniform2f(glGetUniformLocation(hudProgram, "hudScreen"), float(w), float(h));
+  glUniform1i(glGetUniformLocation(hudProgram, "hudAtlas"), 15);
+  glUniform1i(glGetUniformLocation(hudProgram, "hudImage"), 13);
+  glBindVertexArray(hudVao);
+  glBindBuffer(GL_ARRAY_BUFFER, hudVbo);
+  glBufferData(GL_ARRAY_BUFFER, GLsizeiptr(v.size() * sizeof(float)), v.data(), GL_STREAM_DRAW);
+  for (const auto &b : batches) {
+    if (!b.count)
+      continue;
+    bool isFont = false;
+    for (const auto &[font, t] : fontTextures)
+      isFont |= t == b.texture;
+    glActiveTexture(isFont ? GL_TEXTURE15 : GL_TEXTURE13);
+    glBindTexture(GL_TEXTURE_2D, b.texture);
+    glDrawArrays(GL_TRIANGLES, b.first, b.count);
+  }
+  glActiveTexture(GL_TEXTURE0);
+  glDisable(GL_BLEND);
+  glEnable(GL_DEPTH_TEST);
+}
 void Renderer::syncSky(const World &world) {
   if (world.panorama != skyImage) {
     skyImage = world.panorama;
@@ -699,8 +926,12 @@ void Renderer::play(World &world, const std::function<void(World &, int)> &advan
   // With controls, the scene's bindings read the keyboard, mouse and first gamepad; the mouse
   // is captured for looking. Without, arrows turn and WASD moves a free camera.
   bool controlled = world.controls.active();
-  bool looking =
-      controlled && world.controls.scheme != "none" && world.controls.scheme != "top_down";
+  // On-screen buttons and sticks take the mouse (like touches), so it is not captured then.
+  bool touchable =
+      std::any_of(world.hud.elements.begin(), world.hud.elements.end(),
+                  [](const HudElement &e) { return e.type == "button" || e.type == "joystick"; });
+  bool looking = controlled && !touchable && world.controls.scheme != "none" &&
+                 world.controls.scheme != "top_down";
   if (looking) {
     glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
     if (glfwRawMouseMotionSupported())
@@ -746,6 +977,19 @@ void Renderer::play(World &world, const std::function<void(World &, int)> &advan
         }
         if (value != 0)
           c.held[action] = std::clamp(value, -1.f, 1.f);
+      }
+      if (touchable && glfwGetMouseButton(window, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS) {
+        int fw, fh, ww, wh;
+        glfwGetFramebufferSize(window, &fw, &fh);
+        glfwGetWindowSize(window, &ww, &wh);
+        float sx = ww ? float(fw) / float(ww) : 1, sy = wh ? float(fh) / float(wh) : 1;
+        if (auto touch = touchHud(world, fw, fh, float(mouseX) * sx, float(mouseY) * sy)) {
+          if (touch->stick) {
+            c.held[touch->action] = touch->x;
+            c.held[touch->actionY] = touch->y;
+          } else
+            c.held[touch->action] = 1;
+        }
       }
     } else {
       world.yaw =

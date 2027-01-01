@@ -3,6 +3,7 @@
 #include "context.hpp"
 #include "model.hpp"
 #include "material.hpp"
+#include "hud.hpp"
 #include <vector>
 
 namespace rylvo {
@@ -70,6 +71,11 @@ class Renderer {
   GLuint gradeProgram{}, bloomProgram{}, blurProgram{}, postVao{}, lutTexture{}, shown{};
   std::shared_ptr<const Lut> lutImage;
   void post(const World &world, int w, int h);
+  // HUD overlay (after grading, so it is never graded)
+  GLuint hudProgram{}, hudVao{}, hudVbo{};
+  std::map<const Font *, GLuint> fontTextures;
+  std::map<const Pixels *, std::pair<std::shared_ptr<const Pixels>, GLuint>> imageTextures;
+  void drawHud(const World &world, int w, int h);
   void syncSky(const World &world);
   int modelTriangles{}, modelDraws{}, modelInstances{};
   void syncModels(const World &world);
@@ -88,6 +94,7 @@ class Renderer {
   void frame(const World &world, int w, int h, double seconds = -1, bool moved = false);
 
 public:
+  bool showHud = true; // Draw the scene HUD over frames
   explicit Renderer(bool visible = false);
   // Call after any change to the world outside stepping: batches, models and poses rebuild.
   void invalidate() {

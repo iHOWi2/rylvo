@@ -2,7 +2,16 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.16.0 · unreleased
+## 0.17.0 · unreleased
+
+### Added
+- HUD: the scene field `hud` with text, bar, image, panel, crosshair, button and joystick elements, anchors, offsets, safe area, layers, opacity and template-driven text, values and visibility (`{id.meta.key}`, `{time}`, `{id.position.x}`, fallbacks). Drawn after grading on render, record and the viewer; `"hud": false` hides it.
+- Themes clean, scifi, fantasy, cartoon and minimal, restyled globally or per element (colours, borders, radius, shadow, text outline and weight, fonts). Built-in SDF fonts Rubik and Russo One (OFL, Latin and Cyrillic) and custom .ttf/.otf fonts.
+- On-screen buttons and joysticks driven by the controls, clickable in the viewer.
+- `hud` op: the laid-out HUD with rectangles, text, values and states.
+- docs/hud.md, skill rylvo-hud, tests/hud.py.
+
+## 0.16.0
 
 ### Added
 - Controls: schemes third_person, first_person, top_down, vehicle, fly and none, with default keyboard, mouse and gamepad bindings, your own bindings and actions (key:, mouse:, gamepad:, with + and - for axes), and settings (sensitivity, invert_y, dead_zone, smoothing, speeds, jump, turn_speed, camera distance, height, pitch, yaw, facing).

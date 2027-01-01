@@ -174,6 +174,11 @@ Pixels loadImage(const fs::path &file, size_t &texels) {
 }
 } // namespace
 
+Pixels loadPicture(const fs::path &file) {
+  size_t texels = 0;
+  return loadImage(file, texels);
+}
+
 void checkMaterial(const Json &material, const std::string &path) {
   if (material.is_string()) {
     if (material.get_ref<const std::string &>().empty())

@@ -198,5 +198,28 @@
         }
       ]
     }
+  },
+  "hud": {
+    "theme": "cartoon",
+    "elements": {
+      "coins": {
+        "type": "text",
+        "text": "Coins: {hero.meta.coins|0}",
+        "panel": true
+      },
+      "clock": {
+        "type": "text",
+        "text": "{time}",
+        "anchor": "top",
+        "size": 44
+      },
+      "hint": {
+        "type": "text",
+        "text": "WASD move \u00b7 Space jump \u00b7 H horn",
+        "anchor": "bottom",
+        "size": 26,
+        "visible": "1"
+      }
+    }
   }
 }

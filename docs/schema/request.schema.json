@@ -266,6 +266,37 @@
       "additionalProperties": false,
       "properties": {
         "op": {
+          "const": "hud"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "height": {
+          "default": 720,
+          "description": "Image height in pixels.",
+          "maximum": 4096,
+          "minimum": 16,
+          "type": "integer"
+        },
+        "width": {
+          "default": 1280,
+          "description": "Image width in pixels.",
+          "maximum": 4096,
+          "minimum": 16,
+          "type": "integer"
+        }
+      },
+      "type": "object",
+      "title": "hud",
+      "description": "The HUD laid out for a frame size: each visible element's pixel rectangle, resolved text, bar value and fraction, button action and pressed state, joystick deflection.",
+      "required": [
+        "op"
+      ]
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
           "const": "input"
         },
         "tag": {
@@ -1618,6 +1649,11 @@
           "minimum": 16,
           "type": "integer"
         },
+        "hud": {
+          "default": true,
+          "description": "Draw the scene HUD",
+          "type": "boolean"
+        },
         "input": {
           "description": "Scripted controls for the take (same steps as the input op)",
           "items": {
@@ -1827,6 +1863,11 @@
           "maximum": 4096,
           "minimum": 16,
           "type": "integer"
+        },
+        "hud": {
+          "default": true,
+          "description": "Draw the scene HUD",
+          "type": "boolean"
         },
         "inline": {
           "default": false,

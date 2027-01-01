@@ -4,7 +4,7 @@
 
 ![Jetty, rendered on Android with Rylvo](assets/jetty.svg)
 
-**[Быстрый старт на русском](docs/ru.md)** · [Agent protocol](docs/protocol.md) · [MCP server](docs/mcp.md) · [Video](docs/video.md) · [Animation](docs/animation.md) · [Effects](docs/effects.md) · [Grading](docs/grading.md) · [Behaviours](docs/behaviors.md) · [Sound](docs/audio.md) · [Controls](docs/controls.md) · [Assets](docs/assets.md) · [Agent skills](skills/README.md) · [Builds](https://github.com/iHOWi2/rylvo/actions)
+**[Быстрый старт на русском](docs/ru.md)** · [Agent protocol](docs/protocol.md) · [MCP server](docs/mcp.md) · [Video](docs/video.md) · [Animation](docs/animation.md) · [Effects](docs/effects.md) · [Grading](docs/grading.md) · [Behaviours](docs/behaviors.md) · [Sound](docs/audio.md) · [Controls](docs/controls.md) · [HUD](docs/hud.md) · [Assets](docs/assets.md) · [Agent skills](skills/README.md) · [Builds](https://github.com/iHOWi2/rylvo/actions)
 
 Run a scene from the shell, change it with JSON, step time at 60 Hz and capture a PNG. `serve` keeps the scene and renderer alive across requests. No model, editor or network service is required at runtime.
 
@@ -12,7 +12,7 @@ Explore [Tarn](examples/tarn.json), a daylight alpine lake, [Cove](examples/cove
 
 ![Cove, rendered on Android with Rylvo](assets/cove.svg)
 
-Rylvo 0.16 adds controls (third/first person, top down, vehicle and fly schemes, bindings, player characters, the input op); 0.15 sound (files, a synthesizer, spatial mixing, sound tracks in videos, and listen, which describes sounds to AI agents); 0.14 attached entities, trigger zones with actions and wind on bodies; 0.13 colour grading (presets, LUTs, bloom, grain, keyed grades); 0.12 free asset libraries, PBR materials and HDRI skies; 0.10 particle effects and weather; 0.9 undo/redo and batches; 0.8 plays skeletal and node animation from glTF files; 0.7 added a cinematic camera (pitch, roll, look-at, follow) and keyframe animation; 0.6 records videos up to 8K and 240 fps (see [Video](docs/video.md)). Rylvo 0.5 added deterministic rigid-body physics: bodies fall, collide, tumble and float by their submerged volume (see [Physics](docs/protocol.md#physics)). This is still an early engine: there is no Android app yet. The catalog is CLI-based, not a graphical store.
+Rylvo 0.17 adds a themed HUD (text, bars, images, crosshairs, on-screen buttons and joysticks, custom fonts); 0.16 controls (third/first person, top down, vehicle and fly schemes, bindings, player characters, the input op); 0.15 sound (files, a synthesizer, spatial mixing, sound tracks in videos, and listen, which describes sounds to AI agents); 0.14 attached entities, trigger zones with actions and wind on bodies; 0.13 colour grading (presets, LUTs, bloom, grain, keyed grades); 0.12 free asset libraries, PBR materials and HDRI skies; 0.10 particle effects and weather; 0.9 undo/redo and batches; 0.8 plays skeletal and node animation from glTF files; 0.7 added a cinematic camera (pitch, roll, look-at, follow) and keyframe animation; 0.6 records videos up to 8K and 240 fps (see [Video](docs/video.md)). Rylvo 0.5 added deterministic rigid-body physics: bodies fall, collide, tumble and float by their submerged volume (see [Physics](docs/protocol.md#physics)). This is still an early engine: there is no Android app yet. The catalog is CLI-based, not a graphical store.
 
 ## Build
 
@@ -94,3 +94,5 @@ Rylvo code is [MIT licensed](LICENSE). Third-party sources are fetched into the 
 Embedded JPEGs are adapted from [Poly Haven](https://polyhaven.com/license) (CC0): [Kloppenheim 06 Pure Sky](https://polyhaven.com/a/kloppenheim_06_puresky) by Greg Zaal and Jarod Guest, and [Mossy Rock](https://polyhaven.com/a/mossy_rock) and [Aerial Grass Rock](https://polyhaven.com/a/aerial_grass_rock) by Rob Tuytel. The engine generates the pine atlas at startup.
 
 Jetty uses [Modular Wooden Pier](https://polyhaven.com/a/modular_wooden_pier) and [Fern 02](https://polyhaven.com/a/fern_02), downloaded separately from Poly Haven under CC0. Online access follows [Poly Haven's API guidelines](https://polyhaven.com/our-api).
+
+The built-in HUD fonts Rubik and Russo One are licensed under the SIL Open Font License 1.1; see licenses/fonts.

@@ -143,6 +143,7 @@ The camera can tilt (`pitch`) and bank (`roll`), aim with `look_at`, chase an en
 
 - Every change (`patch`, `place`, `step`, `record`, `batch`, `duplicate`, `remove`, `rename`, `restore`, `reload`) is one undo step; 200 are kept per session. A new change clears the redo list. A request that fails, at any point, leaves the world exactly as it was.
 - Inside `batch`, failures are reported as `requests[i]: ...` with the inner code; scene edits and queries are allowed, side effects (save, render, record, bench), history and checkpoint ops are not.
+- `hud` draws a themed heads-up display over frames; the `hud` op reads its layout. See [hud.md](hud.md).
 - `controls` make a scene playable (schemes, bindings, player `character`); `input` holds actions for some ticks like a player would. See [controls.md](controls.md).
 - Kind `sound` entities play files or synthesized sounds; `listen` describes sounds in words and `record` adds the sound track. See [audio.md](audio.md).
 - Scenes may attach entities (`parent`) and define `triggers`; `step` and `record` then report fired triggers. See [behaviors.md](behaviors.md).
