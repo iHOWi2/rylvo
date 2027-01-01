@@ -28,7 +28,7 @@ On Linux, MCP clients usually start servers with a minimal environment. The serv
 ## What the server exposes
 
 - **Tools**: all ops listed by `rylvo schema`, with descriptions written for agents and `readOnlyHint` annotations. Results are returned as text and as `structuredContent`; failures set `isError` and start with the error code, for example `invalid_field: entities.boat.scale: expected number in [0.01, 100]`.
-- **Resources**: `rylvo://scene` (the current scene) and `rylvo://schema/scene` (its JSON Schema).
+- **Resources**: `rylvo://scene` (the current scene), `rylvo://schema/scene` (its JSON Schema) and `rylvo://skills/NAME`, short guides for scenes, perception, physics, camera and animation, video and assets (see [skills](../skills/README.md)).
 - **Instructions**: a short primer on coordinates and a suggested workflow: `look` first, `ground` before placing, `checkpoint` before experiments.
 
 The server speaks protocol versions 2025-06-18, 2025-03-26 and 2024-11-05 and was tested with the official Python SDK.

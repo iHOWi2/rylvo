@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(rylvo VERSION 0.7.0 LANGUAGES C CXX)
+project(rylvo VERSION 0.7.1 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
@@ -26,6 +26,9 @@ endif()
 install(TARGETS rylvo RUNTIME DESTINATION bin)
 install(FILES tools/assets.py DESTINATION bin RENAME rylvo-assets.py)
 install(FILES tools/mcp.py DESTINATION bin RENAME rylvo-mcp.py)
+install(DIRECTORY skills/ DESTINATION share/rylvo/skills)
+# Skills beside the build so rylvo-mcp.py finds them (../skills for multi-config generators).
+file(COPY skills DESTINATION ${CMAKE_BINARY_DIR})
 
 option(RYLVO_FUZZ "Build libFuzzer targets (Clang only)" OFF)
 if(RYLVO_FUZZ)
