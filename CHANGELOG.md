@@ -2,7 +2,17 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.15.0 · unreleased
+## 0.16.0 · unreleased
+
+### Added
+- Controls: schemes third_person, first_person, top_down, vehicle, fly and none, with default keyboard, mouse and gamepad bindings, your own bindings and actions (key:, mouse:, gamepad:, with + and - for axes), and settings (sensitivity, invert_y, dead_zone, smoothing, speeds, jump, turn_speed, camera distance, height, pitch, yaw, facing).
+- Player characters: `character` makes an entity an upright physics capsule moved by the controls (walk, run, jump, steer; pushes and is pushed; floats).
+- `input` op: hold actions or play a sequence of steps, with look deltas, advancing the world like step; deterministic and undoable. `record` takes an `input` script for gameplay videos.
+- The desktop viewer reads the bindings from keyboard, mouse (captured) and gamepad.
+- Triggers fire on presses with `action` (inside a zone, or anywhere for the player).
+- docs/controls.md, skill rylvo-controls, examples/playground.json, tests/controls.py.
+
+## 0.15.0
 
 ### Added
 - Sound: entity kind `sound` with a file (WAV, MP3, FLAC, OGG Vorbis via miniaudio and stb_vorbis) or a synthesized sound; volume, pitch, loop, start/end, spatial or global, range. Sources are mixed at 48 kHz from the camera with distance attenuation and equal-power panning.

@@ -55,6 +55,38 @@ struct Body {
   float density = 0; // kg/m3; 0 means the default for the kind
   float friction = .6f, restitution = .2f;
 };
+// A capsule moved by the controls (the player): feet at the entity position.
+struct Character {
+  float height = 1.8f, radius = .35f, mass = 80;
+  Json source;
+};
+// One input bound to an action: device 0 key, 1 mouse button, 2 mouse axis, 3 gamepad
+// button, 4 gamepad axis; codes are GLFW's. sign flips or directs the value.
+struct Binding {
+  int device = 0, code = 0;
+  float sign = 1;
+  std::string text;
+};
+// Player controls: a scheme (camera and movement), action bindings and settings, plus the
+// state they build up (camera angles, heading) and the inputs currently held.
+struct Controls {
+  std::string scheme = "none", player;
+  std::map<std::string, std::vector<Binding>> bindings;
+  float sensitivity = 1, deadZone = .15f, smoothing = .1f, speed = 4.5f, runSpeed = 8, jump = 5,
+        turnSpeed = 180, distance = 5, height = 1.6f, pitch = -12, yaw = 0;
+  bool invertY = false, facingPlusZ = true;
+  Json source; // The validated "controls" object (null: no controls)
+  // State
+  float camYaw = 0, camPitch = 0, heading = 0, vehicleSpeed = 0;
+  std::map<std::string, float> held;   // Action values held now (-1..1)
+  std::set<std::string> down, pressed; // Held last tick; newly pressed this tick
+  float lookYaw = 0, lookPitch = 0;    // Mouse-style look deltas for the next tick (degrees)
+  Vec move;                            // Intended velocity this tick
+  bool jumping = false;
+  bool active() const { return !source.is_null(); }
+  float value(const std::string &action) const; // With the dead zone applied
+  Quat facing() const;                          // Rotation for the player's heading
+};
 // A particle emitter (kind "effect"). Particles are a pure function of time, so effects
 // are deterministic, undoable and exact at any frame time.
 struct Effect {
@@ -112,6 +144,7 @@ struct Entity {
   // rename and duplicate store it explicitly to keep the shape.
   std::optional<uint32_t> variant;
   std::optional<Sound> sound;
+  std::optional<Character> character;
   std::string parent; // Entity this one is attached to; position/rotation are then relative
   Vec local;          // Position in the parent's frame (parented entities)
   Quat localRotation; // Rotation relative to the parent
@@ -185,6 +218,10 @@ struct Grade {
 bool gradeField(const std::string &name);
 float gradeNumber(const std::string &name, const Json &value, const std::string &path);
 struct World;
+std::optional<Binding> parseBinding(const std::string &text);
+std::optional<Character> parseCharacter(const Json &j, const std::string &path);
+Controls parseControls(const Json &j, const World &w);
+Json controlsSnapshot(const Controls &c);
 std::optional<Sound> parseSound(const Json &j, const std::string &kind, const std::string &path);
 void parseTriggers(const Json &j, World &w);
 Json triggerSnapshot(const World &w);
@@ -196,6 +233,8 @@ struct Trigger {
   float radius = 0;                          // > 0: a sphere; otherwise a box of size
   std::vector<std::string> ids, tags, kinds; // Who counts (empty: every entity but effects)
   int on = 0;                                // 0 enter, 1 exit, 2 inside (every tick)
+  std::string action; // Fires when this control action is pressed (inside the zone, if any)
+  bool hasZone = true;
   bool once = false;
   double cooldown = 0; // Seconds between firings
   Json actions, source;
@@ -230,6 +269,11 @@ struct World {
   std::shared_ptr<const Panorama> panorama;
   float skyRotation = 0, skyExposure = 0;
   Grade grade = {};
+  Controls controls = {};
+  // Reads the held inputs for one tick: looking, movement intent, fly camera, presses.
+  void controlTick();
+  // Puts the camera where the control scheme wants it (called by animate).
+  void placeCamera();
   std::map<std::string, std::shared_ptr<const AudioClip>> sounds = {}; // By Sound::key
   std::map<std::string, Trigger> triggers = {};
   // Runs the triggers for the current tick and returns what fired.

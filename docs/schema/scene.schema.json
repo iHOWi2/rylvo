@@ -142,6 +142,32 @@
           },
           "type": "object"
         },
+        "character": {
+          "additionalProperties": false,
+          "description": "Makes the entity a player character: an upright capsule (feet at the position) simulated by physics and moved by the controls. Replaces body.",
+          "properties": {
+            "height": {
+              "default": 1.8,
+              "maximum": 20,
+              "minimum": 0.3,
+              "type": "number"
+            },
+            "mass": {
+              "default": 80,
+              "description": "kg",
+              "maximum": 100000,
+              "minimum": 1,
+              "type": "number"
+            },
+            "radius": {
+              "default": 0.35,
+              "maximum": 5,
+              "minimum": 0.05,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
         "clips": {
           "description": "Models only: animation clips of the glTF file to play (see the model op for names). Layers blend by weight; if weights sum below 1 the rest pose fills in.",
           "items": {
@@ -1149,6 +1175,127 @@
       "$ref": "#/$defs/point",
       "description": "Camera position. y must be at least 0.1 (above the water)."
     },
+    "controls": {
+      "additionalProperties": false,
+      "description": "Player controls: a ready scheme (camera and movement) with default bindings for keyboard, mouse and gamepad, your own bindings and actions, and settings. Drive it with the input op, record's input, or the desktop viewer.",
+      "properties": {
+        "bindings": {
+          "additionalProperties": {
+            "items": {
+              "description": "key:NAME (a-z, 0-9, space, left_shift, up, f1...), mouse:left|right|middle|x|y, gamepad:a|b|x|y|lb|rb|lt|rt|left_x|left_y|right_x|right_y|start|back|left_stick|right_stick|dpad_up|dpad_down|dpad_left|dpad_right; + or - makes an axis direction",
+              "type": "string"
+            },
+            "maxItems": 16,
+            "type": "array"
+          },
+          "description": "Action name to inputs; listed actions replace the scheme's defaults, new names are your own actions (for triggers)",
+          "maxProperties": 64,
+          "type": "object"
+        },
+        "dead_zone": {
+          "default": 0.15,
+          "description": "Stick values below this count as 0",
+          "maximum": 0.9,
+          "minimum": 0,
+          "type": "number"
+        },
+        "distance": {
+          "description": "Camera distance (third person 5, vehicle 8, top down 18)",
+          "maximum": 500,
+          "minimum": 0.5,
+          "type": "number"
+        },
+        "facing": {
+          "description": "Which local axis is the player's front (models +z, built-in shapes -z)",
+          "enum": [
+            "+z",
+            "-z"
+          ]
+        },
+        "height": {
+          "description": "Camera pivot above the player's feet",
+          "maximum": 50,
+          "minimum": -50,
+          "type": "number"
+        },
+        "invert_y": {
+          "default": false,
+          "type": "boolean"
+        },
+        "jump": {
+          "default": 5,
+          "description": "Take-off speed m/s",
+          "maximum": 50,
+          "minimum": 0,
+          "type": "number"
+        },
+        "pitch": {
+          "description": "Starting camera pitch (top down: fixed)",
+          "maximum": 89,
+          "minimum": -89,
+          "type": "number"
+        },
+        "player": {
+          "description": "Entity with a character (all schemes but none and fly)",
+          "type": "string"
+        },
+        "run_speed": {
+          "description": "m/s with run held",
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number"
+        },
+        "scheme": {
+          "default": "none",
+          "description": "none keeps the camera free (use actions for triggers only)",
+          "enum": [
+            "none",
+            "first_person",
+            "third_person",
+            "top_down",
+            "vehicle",
+            "fly"
+          ]
+        },
+        "sensitivity": {
+          "default": 1,
+          "description": "Look speed multiplier",
+          "maximum": 10,
+          "minimum": 0.05,
+          "type": "number"
+        },
+        "smoothing": {
+          "default": 0.1,
+          "description": "0 responds instantly; higher eases speed changes",
+          "maximum": 0.95,
+          "minimum": 0,
+          "type": "number"
+        },
+        "speed": {
+          "description": "m/s walking (4.5), vehicle (14) or flying (8)",
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number"
+        },
+        "state": {
+          "description": "Written by snapshots: camera yaw and pitch, heading, vehicle speed",
+          "type": "object"
+        },
+        "turn_speed": {
+          "description": "Degrees per second for sticks and vehicle steering (180; vehicle 90)",
+          "maximum": 1440,
+          "minimum": 1,
+          "type": "number"
+        },
+        "yaw": {
+          "description": "Starting camera yaw",
+          "maximum": 360,
+          "minimum": -360,
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
     "daylight": {
       "default": 0,
       "description": "0 is golden hour, 1 is noon.",
@@ -1512,6 +1659,10 @@
       "additionalProperties": {
         "additionalProperties": false,
         "properties": {
+          "action": {
+            "description": "Fire when this control action is pressed (by whoever is inside the zone; without a zone, for the player)",
+            "type": "string"
+          },
           "actions": {
             "items": {
               "description": "One action. Strings may use $entity (who fired it), $trigger and $n (times fired).",
@@ -1897,9 +2048,7 @@
             "type": "object"
           }
         },
-        "required": [
-          "zone"
-        ],
+        "required": [],
         "type": "object"
       },
       "description": "Zones checked every tick; when entities enter, leave or stay, their actions change the world. step and record report what fired.",

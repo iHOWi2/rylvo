@@ -266,6 +266,116 @@
       "additionalProperties": false,
       "properties": {
         "op": {
+          "const": "input"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "actions": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "maximum": 1,
+                "minimum": -1,
+                "type": "number"
+              }
+            ]
+          },
+          "description": "Action values held for these ticks: move_x/move_y/look_x/look_y -1..1, buttons true/false",
+          "type": "object"
+        },
+        "frames": {
+          "default": 1,
+          "maximum": 36000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hold": {
+          "default": false,
+          "type": "boolean"
+        },
+        "look": {
+          "additionalProperties": false,
+          "description": "One-off look in degrees, like moving the mouse",
+          "properties": {
+            "pitch": {
+              "maximum": 360,
+              "minimum": -360,
+              "type": "number"
+            },
+            "yaw": {
+              "maximum": 360,
+              "minimum": -360,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "sequence": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "actions": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "maximum": 1,
+                      "minimum": -1,
+                      "type": "number"
+                    }
+                  ]
+                },
+                "description": "Action values held for these ticks: move_x/move_y/look_x/look_y -1..1, buttons true/false",
+                "type": "object"
+              },
+              "frames": {
+                "default": 1,
+                "maximum": 36000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "look": {
+                "additionalProperties": false,
+                "description": "One-off look in degrees, like moving the mouse",
+                "properties": {
+                  "pitch": {
+                    "maximum": 360,
+                    "minimum": -360,
+                    "type": "number"
+                  },
+                  "yaw": {
+                    "maximum": 360,
+                    "minimum": -360,
+                    "type": "number"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "type": "object"
+          },
+          "maxItems": 1024,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "type": "object",
+      "title": "input",
+      "description": "Play the controls: hold actions (move_x, move_y, look_x, look_y, jump, run, interact, fire, up, down or your own) for some ticks, or a sequence of such steps, and advance the world like step. Replies with the player, camera and what fired. Released afterwards unless hold.",
+      "required": [
+        "op"
+      ]
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
           "const": "inspect"
         },
         "tag": {
@@ -543,6 +653,32 @@
                   "description": "Bounciness.",
                   "maximum": 1,
                   "minimum": 0,
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            },
+            "character": {
+              "additionalProperties": false,
+              "description": "Makes the entity a player character: an upright capsule (feet at the position) simulated by physics and moved by the controls. Replaces body.",
+              "properties": {
+                "height": {
+                  "default": 1.8,
+                  "maximum": 20,
+                  "minimum": 0.3,
+                  "type": "number"
+                },
+                "mass": {
+                  "default": 80,
+                  "description": "kg",
+                  "maximum": 100000,
+                  "minimum": 1,
+                  "type": "number"
+                },
+                "radius": {
+                  "default": 0.35,
+                  "maximum": 5,
+                  "minimum": 0.05,
                   "type": "number"
                 }
               },
@@ -1481,6 +1617,57 @@
           "maximum": 8192,
           "minimum": 16,
           "type": "integer"
+        },
+        "input": {
+          "description": "Scripted controls for the take (same steps as the input op)",
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "actions": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "maximum": 1,
+                      "minimum": -1,
+                      "type": "number"
+                    }
+                  ]
+                },
+                "description": "Action values held for these ticks: move_x/move_y/look_x/look_y -1..1, buttons true/false",
+                "type": "object"
+              },
+              "frames": {
+                "default": 1,
+                "maximum": 36000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "look": {
+                "additionalProperties": false,
+                "description": "One-off look in degrees, like moving the mouse",
+                "properties": {
+                  "pitch": {
+                    "maximum": 360,
+                    "minimum": -360,
+                    "type": "number"
+                  },
+                  "yaw": {
+                    "maximum": 360,
+                    "minimum": -360,
+                    "type": "number"
+                  }
+                },
+                "type": "object"
+              }
+            },
+            "type": "object"
+          },
+          "maxItems": 1024,
+          "minItems": 1,
+          "type": "array"
         },
         "quality": {
           "anyOf": [
