@@ -2,7 +2,14 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.12.0 · unreleased
+## 0.13.0 · unreleased
+
+### Added
+- Colour grading: the scene field `grade` with exposure, brightness, contrast, gamma, saturation, vibrance, temperature, tint, shadows, highlights, split toning (`shadow_tint`, `highlight_tint`), fade, bloom, sharpening, chromatic aberration, vignette, film grain and 3D .cube LUTs, plus presets (cinematic, vivid, warm, cold, noir, vintage, dreamy). Applied to render, record, bench and the viewer; a neutral grade leaves frames bit-identical.
+- Grade values can be keyed in `animation.environment` under `grade`.
+- docs/grading.md, skill rylvo-grading, tests/grading.py.
+
+## 0.12.0
 
 ### Added
 - Free asset libraries: `rylvo assets search` and `fetch` cover Poly Haven models, PBR textures and HDRI skies, ambientCG materials, Khronos glTF sample models and (with `SKETCHFAB_TOKEN`) CC0/CC-BY/CC-BY-SA Sketchfab models, with `--type`, `--source`, `--limit` and `--resolution`. `import` adds a hand-downloaded pack such as a Kenney kit.

@@ -16,7 +16,7 @@ description: Frame shots and animate Rylvo scenes with pitch, roll, look_at, fol
 "animation": {
   "camera": [{"time": 0, "position": [0, 4, 18], "fov": 50},
              {"time": 6, "position": [10, 8, 6], "fov": 40, "ease": "in_out", "path": "spline"}],
-  "environment": [{"time": 0, "sun": -0.4, "daylight": 0}, {"time": 6, "sun": 0.3, "daylight": 0.4}],
+  "environment": [{"time": 0, "sun": -0.4, "daylight": 0}, {"time": 6, "sun": 0.3, "daylight": 0.4, "grade": {"exposure": 0.3}}],
   "entities": {"ferry": [{"time": 0, "position": [-20, 0, -8]},
                          {"time": 6, "position": [20, 0, -10], "rotation": [0, -0.38, 0, 0.92], "path": "spline"}]}
 }

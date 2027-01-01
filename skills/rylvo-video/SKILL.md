@@ -31,6 +31,8 @@ CLI: `rylvo record scene.json shot.mp4 6 1920 1080 60`.
 2. Draft: 640x360, 24-30 fps, `"quality": "draft"`, a few seconds. Check it (or `render inline` at key times).
 3. `restore` start, then the final: full size, target fps, `high` quality, optional `supersample 2`.
 
+Grade the look first with the scene `grade` (skill rylvo-grading); recordings use it on every frame.
+
 A failed recording never touches an existing file; a PNG folder is replaced by the new take only when it completes.
 
 Errors: `unavailable` means ffmpeg is missing (use `codec: "png"` or install ffmpeg); `encoder_failed` carries ffmpeg's message; `limit` means the size or GPU limit was exceeded.

@@ -34,7 +34,7 @@ The view keeps Rylvo's raised horizon: the forward axis lands 42 % from the top 
 }
 ```
 
-- **Tracks.** `camera` keys `position`, `yaw`, `pitch`, `roll`, `fov`; `environment` keys `sun`, `daylight`; each entity track keys `position`, `rotation` (slerped quaternions), `scale`, `color`. A key may set any subset; each property interpolates between the keys that set it and holds its first and last values outside them.
+- **Tracks.** `camera` keys `position`, `yaw`, `pitch`, `roll`, `fov`; `environment` keys `sun`, `daylight`, weather (`rain`, `snow`, `fog`, `waves`) and `grade` values (see [grading.md](grading.md)); each entity track keys `position`, `rotation` (slerped quaternions), `scale`, `color`. A key may set any subset; each property interpolates between the keys that set it and holds its first and last values outside them.
 - **Time.** `time` is seconds from tick 0 and must increase within a track. Tracks are applied on load, after every `step` and at the exact time of every recorded frame, so video is smooth at any frame rate.
 - **Timing.** `ease` on a key shapes the segment that ends there: `linear`, `in`, `out`, `in_out` or `step` (hold, then jump).
 - **Paths.** `"path": "spline"` moves positions along a Catmull-Rom curve through the neighbouring keys instead of a straight line. A curve can swing past its keys; it is clipped to the world's limits (entities within ±10000, the camera at least 0.1 above the water), so an animated world always stays valid.

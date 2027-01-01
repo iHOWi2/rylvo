@@ -64,6 +64,12 @@ class Renderer {
   bool movingModels{};
   std::shared_ptr<const Panorama> skyImage; // HDRI currently in skyTexture (unit 11)
   GLuint skyTexture{};
+  // Post-processing (colour grade, bloom, lens effects); shown is the framebuffer that holds
+  // the finished frame.
+  Target graded, bloomA, bloomB;
+  GLuint gradeProgram{}, bloomProgram{}, blurProgram{}, postVao{}, lutTexture{}, shown{};
+  std::shared_ptr<const Lut> lutImage;
+  void post(const World &world, int w, int h);
   void syncSky(const World &world);
   int modelTriangles{}, modelDraws{}, modelInstances{};
   void syncModels(const World &world);

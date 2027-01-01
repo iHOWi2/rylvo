@@ -4,6 +4,7 @@
 #include <functional>
 #include <memory>
 #include <map>
+#include <vector>
 #include <nlohmann/json.hpp>
 #include <optional>
 #include <stdexcept>
@@ -133,6 +134,7 @@ struct Key {
   std::optional<Vec> position, color;
   std::optional<Quat> rotation;
   std::optional<float> yaw, pitch, roll, fov, scale, sun, daylight, rain, snow, fog, waves;
+  std::map<std::string, float> grade; // Environment keys: colour grading values
 };
 using Track = std::vector<Key>;
 struct Animation {
@@ -144,6 +146,30 @@ struct Animation {
   bool followEntityFrame = false;
   Json source = Json::object(); // The validated "animation", "look_at" and "follow" fields
 };
+// A 3D colour lookup table from a .cube file: size^3 RGB entries, red fastest.
+struct Lut {
+  int size = 0;
+  std::vector<float> rgb;
+  Vec low{0, 0, 0}, high{1, 1, 1}; // DOMAIN_MIN / DOMAIN_MAX
+};
+// Colour grading and lens effects applied to every rendered and recorded frame.
+struct Grade {
+  Json source;                         // The validated "grade" object (null: none)
+  std::map<std::string, float> base;   // Preset plus source values
+  std::map<std::string, float> values; // base with environment keyframes applied
+  Vec shadowTint{1, 1, 1}, highlightTint{1, 1, 1};
+  std::shared_ptr<const Lut> lut;
+  bool animated = false; // Environment keys change grade values
+  bool active() const { return !source.is_null() || animated; }
+  float operator[](const std::string &name) const {
+    auto it = values.find(name);
+    return it == values.end() ? 0.f : it->second;
+  }
+};
+bool gradeField(const std::string &name);
+float gradeNumber(const std::string &name, const Json &value, const std::string &path);
+Grade parseGrade(const Json &j, const std::filesystem::path &folder, const Grade *cache);
+std::shared_ptr<const Lut> loadCube(const std::filesystem::path &file);
 struct PhysicsSettings {
   float gravity = 9.81f, waterDensity = 1000, seabed = -30;
   bool operator==(const PhysicsSettings &) const = default;
@@ -168,6 +194,7 @@ struct World {
   Json sky;
   std::shared_ptr<const Panorama> panorama;
   float skyRotation = 0, skyExposure = 0;
+  Grade grade = {};
   CameraBasis basis() const { return cameraBasis(yaw, pitch, roll); }
   // Applies animation tracks, follow and look_at at a time in seconds.
   void animate(double seconds);
