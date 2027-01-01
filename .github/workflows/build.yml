@@ -1,0 +1,24 @@
+name: Build and test
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y xorg-dev xvfb xauth libgl1-mesa-dri
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --config Release --parallel 2
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a python tests/cli.py build/rylvo examples/cove.json --gpu
+      - if: runner.os == 'Windows'
+        run: python tests/cli.py build/Release/rylvo.exe examples/cove.json
