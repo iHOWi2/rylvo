@@ -97,6 +97,7 @@ public:
   bool showHud = true; // Draw the scene HUD over frames
   explicit Renderer(bool visible = false);
   // Call after any change to the world outside stepping: batches, models and poses rebuild.
+  uint64_t seenRevision = 0; // World revision the uploaded batches belong to
   void invalidate() {
     lastTick = -1;
     poseCache.clear();

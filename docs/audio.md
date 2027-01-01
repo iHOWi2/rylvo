@@ -51,7 +51,7 @@ The words come from signal measurements, not from a trained classifier: they are
 
 ## Recording and playback
 
-`record` mixes every sound heard from the camera into the video (AAC; Opus for WebM) or writes `audio.wav` beside PNG frames; `"audio": false` leaves it out. The reply's `audio` lists the sources and the mix's loudness. The desktop viewer (`rylvo play`) plays the scene live when an audio device exists.
+`record` mixes every sound heard from the camera, tick by tick (so a sound started between two video frames is still heard, at the same moment at any frame rate), into the video (AAC; Opus for WebM) or writes `audio.wav` beside PNG frames; `"audio": false` leaves it out. The reply's `audio` lists the sources and the mix's loudness. The desktop viewer (`rylvo play`) plays the scene live when an audio device exists.
 
 ## Sound libraries
 

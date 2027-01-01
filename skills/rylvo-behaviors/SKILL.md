@@ -27,3 +27,4 @@ description: Make Rylvo scenes react - attach entities to parents (flags on boat
 - Test with `batch` + `dry_run` or a `checkpoint`, then `step` and read `triggers`.
 - Use tags in `who` so spawned entities can trigger zones too.
 - Chain reactions: an action's `patch` can add or change other triggers.
+- `rename` updates literal action targets, but not ids written inside a `patch` action: prefer `$entity` or direct actions.

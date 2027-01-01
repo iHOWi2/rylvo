@@ -49,6 +49,6 @@ Sizes and offsets are **HUD pixels in a 1080-pixel-tall screen**, so a layout lo
 
 ## Touch and reading
 
-In `rylvo play`, on-screen buttons and joysticks respond to the mouse like touches (the mouse is then not captured for looking). The `hud` op returns the layout for a frame size — each element's pixel rectangle, resolved text, bar fraction, button state and joystick deflection — so an agent can read the HUD as a player sees it. `render` and `record` take `"hud": false` for clean shots.
+In `rylvo play`, on-screen buttons and joysticks respond to the mouse like touches (the mouse is then not captured for looking). The `hud` op returns the layout for a frame size — each element's pixel rectangle, resolved text, bar fraction, button state and joystick deflection — so an agent can read the HUD as a player sees it. `render` and `record` take `"hud": false` for clean shots. Saving the scene to another folder rebases image and font paths, and `rename` updates `{id.…}` templates.
 
 The built-in fonts are licensed under the SIL Open Font License 1.1 (`licenses/fonts`).

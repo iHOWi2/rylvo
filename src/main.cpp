@@ -241,21 +241,62 @@ struct Staging {
     return std::all_of(name.begin() + 6, name.begin() + 12,
                        [](char c) { return c >= '0' && c <= '9'; });
   }
+  // Publishing is reversible: nothing in the destination changes until every step can be
+  // undone. The previous take is moved aside first and restored if any new file cannot go in.
   void commit() {
     std::error_code error;
     fs::create_directories(target, error);
     if (error)
       throw Error("io_error", "cannot create " + target.string() + ": " + error.message());
-    for (const auto &entry : fs::directory_iterator(target))
-      if (entry.is_regular_file() && frameName(entry.path().filename().string()))
-        fs::remove(entry.path(), error);
-    for (const auto &entry : fs::directory_iterator(folder)) {
-      fs::rename(entry.path(), target / entry.path().filename(), error);
-      if (error)
-        throw Error("io_error",
-                    "cannot publish " + entry.path().filename().string() + ": " + error.message());
+    std::vector<fs::path> incoming;
+    for (const auto &entry : fs::directory_iterator(folder))
+      incoming.push_back(entry.path().filename());
+    for (const auto &name : incoming) { // Preflight: something that is not a file is in the way
+      auto status = fs::symlink_status(target / name, error);
+      if (fs::exists(status) && !fs::is_regular_file(status))
+        throw Error("conflict", "cannot publish " + name.string() + ": " +
+                                    (target / name).string() +
+                                    " exists and is not a file; the previous take is unchanged");
+    }
+    auto backup = folder.parent_path() / (folder.filename().string() + "-previous");
+    fs::create_directories(backup, error);
+    if (error)
+      throw Error("io_error", "cannot create " + backup.string() + ": " + error.message());
+    std::vector<fs::path> movedAside, published;
+    auto rollback = [&] {
+      std::error_code ignore;
+      for (const auto &name : published)
+        fs::remove(target / name, ignore);
+      for (const auto &name : movedAside)
+        fs::rename(backup / name, target / name, ignore);
+      fs::remove_all(backup, ignore);
+    };
+    for (const auto &entry : fs::directory_iterator(target)) {
+      auto name = entry.path().filename();
+      if (!entry.is_regular_file() || !frameName(name.string()))
+        continue;
+      fs::rename(entry.path(), backup / name, error);
+      if (error) {
+        rollback();
+        throw Error("io_error", "cannot move aside " + name.string() + ": " + error.message());
+      }
+      movedAside.push_back(name);
+    }
+    for (const auto &name : incoming) {
+      fs::rename(folder / name, target / name, error);
+      if (error) {
+        auto message = error.message();
+        for (const auto &done : published) // Back into staging so the destructor removes them
+          fs::rename(target / done, folder / done, error);
+        published.clear();
+        rollback();
+        throw Error("io_error", "cannot publish " + name.string() + ": " + message +
+                                    "; the previous take is unchanged");
+      }
+      published.push_back(name);
     }
     committed = true;
+    fs::remove_all(backup, error);
     fs::remove_all(folder, error);
   }
   ~Staging() {
@@ -526,10 +567,12 @@ struct Session {
       if (cmd.contains("save")) {
         auto path = confine(world.folder / text(cmd, "save"));
         auto wav = wavFile(samples);
-        std::ofstream out(path, std::ios::binary);
-        out.write(reinterpret_cast<const char *>(wav.data()), std::streamsize(wav.size()));
-        if (!out)
-          throw Error("io_error", "cannot write " + path.string());
+        replaceFile(path, [&](const fs::path &file) { // Written beside, then renamed over
+          std::ofstream out(file, std::ios::binary);
+          out.write(reinterpret_cast<const char *>(wav.data()), std::streamsize(wav.size()));
+          out.close();
+          return bool(out);
+        });
         extra["file"] = text(cmd, "save");
       }
     }
@@ -607,6 +650,10 @@ struct Session {
         }
       }
       auto events = Session::advance(physics, world, 1);
+      // Sound follows every simulation tick (not the video frames), so a sound that starts and
+      // ends between two frames is still heard, at the same moment at any frame rate.
+      if (withAudio)
+        audioFrames.push_back({world.tick / 60.0, listener(world), voices(world)});
       contactsTotal += events.value("contacts_total", size_t(0));
       for (auto &c : events.value("contacts", Json::array()))
         if (contacts.size() < 256)
@@ -617,6 +664,8 @@ struct Session {
           fired.push_back(e);
       done++;
     };
+    if (withAudio)
+      audioFrames.push_back({world.tick / 60.0, listener(world), voices(world)});
     std::vector<unsigned char> rendered, scaled;
     size_t bytes = 0;
     for (long long k = 0; k < frames; k++) {
@@ -626,8 +675,6 @@ struct Session {
       double t = target - double(done - 1);
       World shown = done == 0 || t >= 1 - 1e-9 ? world : between(previous, world, float(t));
       shown.animate((start + target) / 60.0); // Tracks and camera rigs at the exact frame time
-      if (withAudio)
-        audioFrames.push_back({(start + target) / 60.0, listener(shown), voices(shown)});
       r.still(shown, rw, rh, (start + target) / 60.0, true, rendered);
       const auto *frame = &rendered;
       if (factor > 1) {
@@ -885,6 +932,9 @@ struct Session {
           auto inner = requests[i]["op"].get<std::string>();
           if (excluded.contains(inner))
             invalid("op '" + inner + "' cannot run inside a batch");
+          if (inner == "listen" && requests[i].contains("save"))
+            invalid("listen with save writes a file, which a batch cannot take back; run it on "
+                    "its own");
           results.push_back(run(requests[i]));
         } catch (const std::exception &e) {
           world = std::move(saved);
@@ -938,6 +988,9 @@ struct Session {
       if (next.contains("look_at") && next["look_at"].is_string() &&
           !next["entities"].contains(next["look_at"].get<std::string>()))
         used("look_at");
+      if (next.contains("controls") && next["controls"].contains("player") &&
+          !next["entities"].contains(next["controls"]["player"].get<std::string>()))
+        used("controls.player");
       if (next.contains("follow") &&
           !next["entities"].contains(next["follow"]["id"].get<std::string>()))
         used("follow.id");
@@ -977,6 +1030,32 @@ struct Session {
             for (auto &item : trigger["who"]["ids"])
               if (item == id)
                 item = to;
+      if (next.contains("controls") && next["controls"].value("player", std::string()) == id)
+        next["controls"]["player"] = to;
+      if (next.contains("triggers")) // Literal targets of actions ($entity and the like stay)
+        for (auto &[key, trigger] : next["triggers"].items())
+          for (auto &action : trigger["actions"]) {
+            auto it = action.begin();
+            if (it == action.end())
+              continue;
+            auto &v = it.value();
+            if (it.key() == "remove" && v == id)
+              v = to;
+            else if (it.key() != "spawn" && v.is_object() && v.contains("id") && v["id"] == id)
+              v["id"] = to;
+            else if (it.key() == "spawn" && v.is_object() && v.contains("entity") &&
+                     v["entity"].is_object() && v["entity"].value("parent", std::string()) == id)
+              v["entity"]["parent"] = to; // Spawned children of the renamed entity
+          }
+      if (next.contains("hud") && next["hud"].contains("elements"))
+        for (auto &[key, element] : next["hud"]["elements"].items())
+          for (auto field : {"text", "label", "value", "visible"})
+            if (element.contains(field) && element[field].is_string()) {
+              auto text = element[field].get<std::string>();
+              for (size_t at; (at = text.find("{" + id + ".")) != std::string::npos;)
+                text.replace(at + 1, id.size(), to);
+              element[field] = text;
+            }
       if (next.contains("look_at") && next["look_at"] == id)
         next["look_at"] = to;
       if (next.contains("follow") && next["follow"]["id"] == id)
@@ -1200,13 +1279,10 @@ struct Session {
 
     } else if (op == "step") {
       int frames = integer(field(cmd, "frames"), 0, 36000, "frames");
-      if (world.dynamic() || !world.triggers.empty()) {
-        auto events = advance(physics, world, frames);
-        events["tick"] = world.tick;
-        events["entities"] = world.entities.size();
-        return events;
-      }
-      world.step(frames);
+      auto events = advance(physics, world, frames); // Physics, triggers and held controls
+      events["tick"] = world.tick;
+      events["entities"] = world.entities.size();
+      return events;
     } else if (op == "save") {
       auto file = text(cmd, "file");
       save(file, world.snapshot(file));

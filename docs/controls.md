@@ -73,4 +73,4 @@ Axes take −1…1, buttons `true`/`false`; `look` turns the camera by degrees l
 
 **Videos.** `record` takes the same steps as `"input": [...]` to film gameplay.
 
-Camera angles, heading and vehicle speed are saved with the scene (`controls.state`); held inputs are not.
+Camera angles, heading, vehicle speed and momentum are saved with the scene (`controls.state`); held inputs are not. Edits that do not change the scheme or player (a patch of the sun, a new crate) keep held inputs and momentum; changing the scheme or player resets momentum. `rename` of the player updates `player`, and `remove` refuses to remove it.

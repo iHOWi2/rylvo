@@ -5,6 +5,7 @@
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -144,7 +145,10 @@ with tempfile.TemporaryDirectory() as tmp:
             r = s('record', file='walk', codec='png', frames=30, fps=30, width=32, height=18,
                   input=[{'actions': {'move_y': 1}, 'frames': 60}])
             assert s('inspect', id='hero')['position'][2] < -3 and s('inspect')['controls']
-        (tmp / 'play.json').write_text(json.dumps(scene('third_person')))
-        viewer = subprocess.run(['timeout', '3', exe, 'play', str(tmp / 'play.json')], capture_output=True)
-        assert viewer.returncode in (0, 124), viewer.stderr
+        # The desktop viewer starts and stops (only where there is a desktop to open it on).
+        desktop = sys.platform.startswith('linux') and os.environ.get('DISPLAY') and not os.environ.get('ANDROID_ROOT')
+        if desktop and shutil.which('timeout'):
+            (tmp / 'play.json').write_text(json.dumps(scene('third_person')))
+            viewer = subprocess.run(['timeout', '3', exe, 'play', str(tmp / 'play.json')], capture_output=True)
+            assert viewer.returncode in (0, 124), viewer.stderr
 print('controls: ok')

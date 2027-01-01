@@ -1,4 +1,5 @@
 #include "world.hpp"
+#include <atomic>
 #include "material.hpp"
 #include "audio.hpp"
 #include "model.hpp"
@@ -613,6 +614,10 @@ void World::pose(const std::string &id, double t, Vec &position, Quat &rotation)
   const auto &keys = animation.entities.at(id);
   const auto &e = entities.at(id);
   position = samplePosition(keys, t).value_or(e.position);
+  // A spline may swing past its keys; it is clipped to the world's limits here, so every
+  // consumer (kinematic stepping, the physics engine, presentation) sees the same pose.
+  position = {std::clamp(position.x, -10000.f, 10000.f), std::clamp(position.y, -10000.f, 10000.f),
+              std::clamp(position.z, -10000.f, 10000.f)};
   rotation =
       sample<Quat>(keys, &Key::rotation, t, [](Quat a, Quat b, float u, const Key *, const Key *) {
         return slerp(a, b, u);
@@ -638,12 +643,7 @@ void World::animate(double t) {
   }
   for (const auto &[id, keys] : a.entities) {
     auto &e = entities.at(id);
-    pose(id, t, e.position, e.rotation);
-    // A spline may swing past its keys; it is clipped to the world's limits so an
-    // animated world always stays valid (and savable).
-    e.position = {std::clamp(e.position.x, -10000.f, 10000.f),
-                  std::clamp(e.position.y, -10000.f, 10000.f),
-                  std::clamp(e.position.z, -10000.f, 10000.f)};
+    pose(id, t, e.position, e.rotation); // Clipped to the world's limits
     if (auto v = sampleScalar(keys, &Key::scale, t))
       e.scale = *v;
     if (auto v =
@@ -686,6 +686,15 @@ void World::animate(double t) {
   }
   if (controls.active())
     placeCamera(); // The control scheme owns the camera
+  // Whatever placed it (keys, follow of an attached entity, controls), the camera stays in the
+  // world, so every snapshot can be loaded again.
+  camera = {std::clamp(camera.x, -10000.f, 10000.f), std::clamp(camera.y, .1f, 10000.f),
+            std::clamp(camera.z, -10000.f, 10000.f)};
+}
+
+void World::touch() {
+  static std::atomic<uint64_t> counter{0};
+  revision = ++counter;
 }
 
 int integer(const Json &v, int lo, int hi, const std::string &path) {
@@ -841,8 +850,21 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
   }
   if (auto triggers = optional(j, "triggers"))
     parseTriggers(*triggers, w);
-  if (auto controls = optional(j, "controls"))
+  if (auto controls = optional(j, "controls")) {
     w.controls = parseControls(*controls, w);
+    // An edit is not a new game: inputs held, presses and momentum carry over (momentum only
+    // while the scheme and player stay the same).
+    if (cache && cache->controls.active()) {
+      const auto &o = cache->controls;
+      auto &c = w.controls;
+      c.held = o.held, c.down = o.down, c.pressed = o.pressed;
+      c.lookYaw = o.lookYaw, c.lookPitch = o.lookPitch;
+      if (o.scheme == c.scheme && o.player == c.player)
+        c.move = o.move, c.jumping = o.jumping;
+      else
+        c.move = {}, c.vehicleSpeed = 0;
+    }
+  }
   if (auto hud = optional(j, "hud"))
     w.hud = parseHud(*hud, folder, cache ? &cache->hud : nullptr);
   if (auto grade = optional(j, "grade"))
@@ -940,6 +962,7 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
        !w.animation.camera.empty()))
     bad("controls.scheme", "the control scheme moves the camera; remove follow, look_at and camera "
                            "keys, or use scheme none");
+  w.touch();
   w.animate(w.tick / 60.0);
   return w;
 }
@@ -1018,8 +1041,58 @@ Json World::snapshot(const fs::path &output) const {
     scene["triggers"] = triggerSnapshot(*this);
   if (controls.active())
     scene["controls"] = controlsSnapshot(controls);
-  if (!hud.source.is_null())
+  if (!hud.source.is_null()) {
     scene["hud"] = hud.source;
+    if (!output.empty()) {
+      auto to = fs::absolute(output).parent_path();
+      auto move = [&](Json &v) {
+        if (v.is_string() && v != "body" && v != "display")
+          v = relocateMaterial(v, folder, to);
+      };
+      auto &h = scene["hud"];
+      if (h.contains("style") && h["style"].contains("font"))
+        move(h["style"]["font"]);
+      if (h.contains("elements"))
+        for (auto &[name, e] : h["elements"].items()) {
+          if (e.contains("file"))
+            move(e["file"]);
+          if (e.contains("font"))
+            move(e["font"]);
+        }
+    }
+  }
+  if (!output.empty() && scene.contains("triggers")) { // Files named by spawned entities
+    auto to = fs::absolute(output).parent_path();
+    auto entity = [&](Json &e) {
+      if (!e.is_object())
+        return;
+      if (e.contains("asset") && e["asset"].is_string() &&
+          !builtinAsset(e["asset"].get<std::string>()))
+        e["asset"] = relocateMaterial(e["asset"], folder, to);
+      if (e.contains("material") && (e["material"].is_string() || e["material"].is_object()))
+        e["material"] = relocateMaterial(e["material"], folder, to);
+      if (e.contains("sound") && e["sound"].is_object() && e["sound"].contains("file") &&
+          e["sound"]["file"].is_string())
+        e["sound"]["file"] = relocateMaterial(e["sound"]["file"], folder, to);
+    };
+    for (auto &[name, t] : scene["triggers"].items())
+      for (auto &action : t["actions"]) {
+        if (action.contains("spawn"))
+          entity(action["spawn"]["entity"]);
+        if (!action.contains("patch") || !action["patch"].is_object())
+          continue;
+        auto &patch = action["patch"];
+        if (patch.contains("entities") && patch["entities"].is_object())
+          for (auto &[id, e] : patch["entities"].items())
+            entity(e);
+        if (patch.contains("sky") && patch["sky"].is_object() && patch["sky"].contains("hdri") &&
+            patch["sky"]["hdri"].is_string())
+          patch["sky"]["hdri"] = relocateMaterial(patch["sky"]["hdri"], folder, to);
+        if (patch.contains("grade") && patch["grade"].is_object() &&
+            patch["grade"].contains("lut") && patch["grade"]["lut"].is_string())
+          patch["grade"]["lut"] = relocateMaterial(patch["grade"]["lut"], folder, to);
+      }
+  }
   if (!grade.source.is_null()) {
     scene["grade"] = grade.source;
     if (grade.source.contains("lut") && !output.empty())
