@@ -9,7 +9,7 @@ namespace rylvo {
 // horizon raised by 0.16 in normalized device coordinates. Image pixels start at
 // the top-left corner; (u, v) are continuous pixel coordinates.
 struct View {
-  Vec eye, right, forward;
+  Vec eye, right, up, forward;
   float focal, aspect;
   int width, height;
   View(const World &world, int width, int height);

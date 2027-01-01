@@ -43,20 +43,20 @@ bool placementChanged(const Entity &a, const Entity &b) {
 } // namespace
 
 View::View(const World &world, int width, int height)
-    : eye(world.camera), right{std::cos(world.yaw * radians), 0, std::sin(world.yaw * radians)},
-      forward{right.z, 0, -right.x}, focal(1.f / std::tan(world.fov * .008726646f)),
+    : eye(world.camera), right(world.basis().right), up(world.basis().up),
+      forward(world.basis().forward), focal(1.f / std::tan(world.fov * .008726646f)),
       aspect(float(width) / float(height)), width(width), height(height) {}
 Vec View::ray(float u, float v) const {
   float x = (2 * u / float(width) - 1) * aspect / focal;
   float y = (1 - 2 * v / float(height) - .16f) / focal;
-  return unit(forward + right * x + Vec{0, y, 0});
+  return unit(forward + right * x + up * y);
 }
 std::optional<Vec> View::project(Vec p) const {
   auto offset = p - eye;
   float d = dot(offset, forward);
   if (d < .06f)
     return std::nullopt;
-  float x = dot(offset, right) * focal / (aspect * d), y = offset.y * focal / d + .16f;
+  float x = dot(offset, right) * focal / (aspect * d), y = dot(offset, up) * focal / d + .16f;
   return Vec{(x + 1) * .5f * float(width), (1 - y) * .5f * float(height), d};
 }
 

@@ -52,7 +52,8 @@ class Renderer {
   int visibleTriangles{};
   Vec shadowEye;
   Vec reflectedEye;
-  float reflectedYaw{}, reflectedFov{}, reflectedAspect{}, shadowSun{}, shadowDaylight{};
+  float reflectedYaw{}, reflectedPitch{}, reflectedRoll{}, reflectedFov{}, reflectedAspect{},
+      shadowSun{}, shadowDaylight{};
   int samples = 1;
   bool direct = false;
   int lastTick = -1;
@@ -75,6 +76,10 @@ public:
   void play(World &world);
 #endif
 };
+// Conservative view test for a box (flip mirrors it across the water). Returns false when
+// the box is surely off screen; depth is the distance of its centre along the view.
+bool inView(const World &world, Vec center, Vec extent, float aspect, float focal, float flip,
+            float &depth);
 // PNG bytes of RGBA rows; bottomUp flips them.
 std::vector<unsigned char> encodePng(int w, int h, const unsigned char *rgba, bool bottomUp);
 } // namespace rylvo

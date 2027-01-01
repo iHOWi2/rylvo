@@ -1,5 +1,6 @@
 """Exercise the public agent protocol with no Python packages."""
 import json
+import math
 import shutil
 import os
 from pathlib import Path
@@ -554,3 +555,76 @@ with tempfile.TemporaryDirectory() as tmp:
                                  env=dict(os.environ, RYLVO_FFMPEG='/nonexistent/ffmpeg'))
         assert json.loads(missing.stdout)['code'] == 'unavailable', missing.stdout
         assert not (video_dir / 'none.mp4').exists()
+
+    # Camera pitch/roll, look_at, follow and keyframe animation.
+    anim_scene = Path(tmp) / 'anim.json'
+    anim_scene.write_text(json.dumps({'camera': [0, 5, 10], 'landscape': False, 'look_at': [0, 0, 0], 'entities': {
+        'boat': {'kind': 'boat', 'position': [0, 0, 0]},
+        'buoy': {'kind': 'tower', 'position': [6, 0, -6], 'scale': 0.5},
+        'crate': {'kind': 'box', 'position': [5, 0.5, 0.6], 'scale': 0.8, 'body': {}}},
+        'animation': {
+            'entities': {'boat': [{'time': 0, 'position': [0, 0, 0]}, {'time': 2, 'position': [10, 0, 0]},
+                                  {'time': 4, 'position': [10, 0, -10], 'ease': 'in_out', 'path': 'spline'},
+                                  {'time': 6, 'position': [0, 0, -10], 'path': 'spline'}],
+                         'buoy': [{'time': 0, 'scale': 0.5}, {'time': 1, 'scale': 1.5, 'ease': 'step'}]},
+            'environment': [{'time': 0, 'sun': -0.5}, {'time': 6, 'sun': 0.5}],
+            'camera': [{'time': 0, 'fov': 50}, {'time': 6, 'fov': 70}]}}))
+    with subprocess.Popen([exe, 'serve', str(anim_scene)], text=True,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        state = request('inspect')
+        assert abs(state['yaw']) < 1e-4 and abs(state['pitch'] + math.degrees(math.atan2(5, 10))) < 1e-3
+        u, v, _ = request('project', points=[[0, 0, 0]], width=1280, height=720)['points'][0]
+        assert abs(u - 640) < 0.01 and abs(v - 720 * 0.42) < 0.01  # look_at target at the principal point
+        request('step', frames=30)
+        assert abs(request('inspect', id='boat')['position'][0] - 2.5) < 1e-4  # Linear
+        assert request('inspect', id='buoy')['scale'] == 0.5  # step holds until t = 1
+        request('step', frames=30)
+        assert request('inspect', id='buoy')['scale'] == 1.5
+        request('step', frames=120)
+        boat = request('inspect', id='boat')['position']
+        assert abs(boat[0] - 11.25) < 1e-3 and abs(boat[2] + 5) < 1e-3, boat  # Catmull-Rom midpoint
+        state = request('inspect')
+        assert abs(state['sun']) < 1e-4 and abs(state['fov'] - 60) < 1e-3
+        assert request('inspect', id='crate')['position'][0] > 5.5  # Pushed by the animated boat
+        # Pitch and roll move pixels exactly like the renderer: project and pick agree.
+        request('patch', data={'look_at': None, 'pitch': -35, 'roll': 20, 'yaw': 15})
+        target = request('inspect', id='boat')['position']
+        target = [target[0], 0.3, target[2]]
+        u, v, _ = request('project', points=[target], width=640, height=360)['points'][0]
+        hit = request('pick', x=u, y=v, width=640, height=360)['hit']
+        assert hit['id'] == 'boat', hit
+        proc.stdin.close()
+        assert proc.wait(timeout=10) == 0
+    chase = Path(tmp) / 'chase.json'
+    chase.write_text(json.dumps({'camera': [0, 3, 8], 'landscape': False, 'look_at': 'boat',
+                                 'follow': {'id': 'boat', 'offset': [0, 3, 8], 'frame': 'entity'},
+                                 'entities': {'boat': {'kind': 'boat', 'position': [0, 0, 0],
+                                                       'rotation': [0, 0.7071068, 0, 0.7071068]}}}))
+    state = cli('inspect', str(chase))
+    assert [round(c, 3) for c in state['camera']] == [8, 3, 0] and abs(state['yaw'] + 90) < 1e-3
+    for extra, path in (({'animation': {'entities': {'boat': [{'time': 1}, {'time': 0.5}]}}},
+                         'animation.entities.boat[1].time'),
+                        ({'animation': {'entities': {'ghost': [{'time': 0}]}}}, 'animation.entities.ghost'),
+                        ({'look_at': 'ghost'}, 'look_at'),
+                        ({'pitch': 90}, 'pitch'),
+                        ({'animation': {'camera': [{'time': 0, 'yaw': 3}]}, 'look_at': [0, 0, 0]}, 'animation.camera'),
+                        ({'animation': {'entities': {'boat': [{'time': 0, 'sun': 1}]}}}, 'animation.entities.boat[0].sun')):
+        bad = {'camera': [0, 3, 8], 'landscape': False,
+               'entities': {'boat': {'kind': 'boat', 'position': [0, 0, 0]}}, **extra}
+        (Path(tmp) / 'bad.json').write_text(json.dumps(bad))
+        failure = json.loads(subprocess.run([exe, 'inspect', str(Path(tmp) / 'bad.json')],
+                                            capture_output=True, text=True).stdout)
+        assert failure['code'] == 'invalid_field' and failure['error'].startswith(path), failure
+    if '--gpu' in sys.argv:
+        def after(requests, scene_path):
+            global proc
+            with subprocess.Popen([exe, 'serve', str(scene_path)], cwd=tmp, text=True,
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+                for op, fields in requests:
+                    request(op, **fields)
+                state = request('inspect')
+                proc.stdin.close()
+                proc.wait(timeout=30)
+                return state
+        assert after([('record', dict(file='anim_frames', frames=9, fps=45, width=48, height=28))], anim_scene) == \
+            after([('step', dict(frames=12))], anim_scene)

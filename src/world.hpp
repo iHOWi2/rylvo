@@ -62,10 +62,49 @@ struct Entity {
   Quat rotation;
   Vec spin; // Angular velocity in rad/s (bodies only)
   std::optional<Body> body;
+  bool animated = false; // Driven by an animation track
   // Full orientation, including the legacy model yaw.
   Quat orientation() const { return kind == "model" ? rotation * yawQuat(yaw) : rotation; }
   // Entities that change position over time; they are redrawn every tick.
-  bool moving() const { return body || velocity.x != 0 || velocity.y != 0 || velocity.z != 0; }
+  bool moving() const {
+    return body || animated || velocity.x != 0 || velocity.y != 0 || velocity.z != 0;
+  }
+};
+// Camera axes. yaw 0 looks toward -Z and positive yaw turns right; positive pitch
+// looks up; positive roll banks the image clockwise.
+struct CameraBasis {
+  Vec right, up, forward;
+};
+inline CameraBasis cameraBasis(float yaw, float pitch, float roll) {
+  float y = yaw * .017453293f, p = pitch * .017453293f, r = roll * .017453293f;
+  Vec right{std::cos(y), 0, std::sin(y)};
+  Vec forward{std::sin(y) * std::cos(p), std::sin(p), -std::cos(y) * std::cos(p)};
+  Vec up{right.y * forward.z - right.z * forward.y, right.z * forward.x - right.x * forward.z,
+         right.x * forward.y - right.y * forward.x};
+  if (r == 0)
+    return {right, up, forward};
+  float c = std::cos(r), s = std::sin(r);
+  return {right * c - up * s, up * c + right * s, forward};
+}
+// One keyframe. Absent properties are not keyed here. ease shapes the segment that ends
+// at this key; spline makes positions follow a Catmull-Rom curve through the keys.
+struct Key {
+  double time = 0;
+  int ease = 0; // 0 linear, 1 in, 2 out, 3 in_out, 4 step
+  bool spline = false;
+  std::optional<Vec> position, color;
+  std::optional<Quat> rotation;
+  std::optional<float> yaw, pitch, roll, fov, scale, sun, daylight;
+};
+using Track = std::vector<Key>;
+struct Animation {
+  Track camera, environment;
+  std::map<std::string, Track> entities;
+  std::string lookId, followId;
+  std::optional<Vec> lookPoint;
+  Vec followOffset;
+  bool followEntityFrame = false;
+  Json source = Json::object(); // The validated "animation", "look_at" and "follow" fields
 };
 struct PhysicsSettings {
   float gravity = 9.81f, waterDensity = 1000, seabed = -30;
@@ -83,6 +122,13 @@ struct World {
   bool dynamic() const; // Any entity with a body
   std::filesystem::path folder;
   std::map<std::string, std::shared_ptr<const Model>> models;
+  float pitch = 0, roll = 0;
+  Animation animation;
+  CameraBasis basis() const { return cameraBasis(yaw, pitch, roll); }
+  // Applies animation tracks, follow and look_at at a time in seconds.
+  void animate(double seconds);
+  // Position and rotation of an animated entity at a time.
+  void pose(const std::string &id, double seconds, Vec &position, Quat &rotation) const;
   static World parse(const Json &j, const std::filesystem::path &folder,
                      const World *cache = nullptr);
   Json snapshot(const std::filesystem::path &output = {}) const;

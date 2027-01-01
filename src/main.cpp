@@ -305,6 +305,7 @@ struct Session {
         advance();
       double t = target - double(done - 1);
       World shown = done == 0 || t >= 1 - 1e-9 ? world : between(previous, world, float(t));
+      shown.animate((start + target) / 60.0); // Tracks and camera rigs at the exact frame time
       r.still(shown, rw, rh, float((start + target) / 60.0), true, rendered);
       const auto *frame = &rendered;
       if (factor > 1) {

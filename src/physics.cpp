@@ -246,6 +246,13 @@ struct Physics::Impl {
                                     dynamic || kinematic ? Layers::moving : Layers::still);
       settings.mUserData = names.size();
       names.push_back(id);
+      if (kinematic) {
+        // Kinematic bodies have infinite effective mass, but Jolt still needs valid mass
+        // properties; triangle-mesh shapes (islands, boats, models) have none of their own.
+        settings.mOverrideMassProperties = EOverrideMassProperties::MassAndInertiaProvided;
+        settings.mMassPropertiesOverride.mMass = 1;
+        settings.mMassPropertiesOverride.mInertia = Mat44::sIdentity();
+      }
       if (dynamic) {
         const auto &b = *e.body;
         float volume = std::max(shape->GetVolume(), 1e-6f);
@@ -302,8 +309,11 @@ Json Physics::step(World &world, int frames) {
   for (int n = 0; n < frames; n++) {
     for (auto &[id, p] : paths) {
       const auto &e = world.entities.at(id);
-      p = p + e.velocity * (1.f / 60.f);
       auto q = e.orientation();
+      if (e.animated) // Tracks drive animated entities; they push bodies like any mover.
+        world.pose(id, (world.tick + n + 1) / 60.0, p, q);
+      else
+        p = p + e.velocity * (1.f / 60.f);
       api.MoveKinematic(s.bodies.at(id), RVec3(p.x, p.y, p.z),
                         JPH::Quat(q.x, q.y, q.z, q.w).Normalized(), dt);
     }
@@ -355,6 +365,7 @@ Json Physics::step(World &world, int frames) {
     }
   world.entities = std::move(next);
   world.tick += frames;
+  world.animate(world.tick / 60.0);
   auto contacts = Json::array();
   auto name = [&](uint64 tag) -> Json {
     if (tag == seabedTag)

@@ -25,7 +25,8 @@ experiments and restore it to roll back. render returns the frame as an image.
 Entities with a "body" are simulated rigid bodies: they fall, collide, tumble and float by their
 submerged volume; step reports their contacts. Moving entities without a body push bodies.
 record renders the simulation to a video file (MP4, WebM, MOV, MKV or PNG frames); try a short,
-small draft first, then raise size, fps and quality."""
+small draft first, then raise size, fps and quality. For shots, set pitch/roll, aim with look_at, chase
+with follow, and add keyframes under "animation" (camera, environment, entities) before recording."""
 
 
 def log(*parts):

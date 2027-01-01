@@ -211,27 +211,31 @@ void Renderer::Batch::cast() const {
   glBindVertexArray(vao);
   glDrawArrays(GL_TRIANGLES, landscape, vertices - landscape);
 }
+bool inView(const World &world, Vec center, Vec extent, float aspect, float focal, float flip,
+            float &depth) {
+  auto b = world.basis();
+  // The mirror flips world Y before the eye offset. Both views use the same shifted horizon.
+  Vec p{center.x - world.camera.x, flip * center.y - world.camera.y, center.z - world.camera.z};
+  auto along = [&](Vec n) { return p.x * n.x + p.y * n.y + p.z * n.z; };
+  auto reach = [&](Vec n) {
+    return extent.x * std::abs(n.x) + extent.y * std::abs(n.y) + extent.z * std::abs(n.z);
+  };
+  depth = along(b.forward);
+  float farthest = depth + reach(b.forward);
+  if (farthest <= 0 || std::abs(along(b.right)) - reach(b.right) > farthest * aspect / focal)
+    return false;
+  float y = along(b.up), height = reach(b.up);
+  return !(y - height > .84f * farthest / focal || y + height < -1.16f * farthest / focal);
+}
 int Renderer::Batch::draw(const World &world, float aspect, float focal, float flip) {
   glBindVertexArray(vao);
-  float angle = world.yaw * .017453293f;
-  Vec right{std::cos(angle), 0, std::sin(angle)};
-  Vec forward{right.z, 0, -right.x};
-  Vec edge = forward * (aspect / focal);
   visible.clear();
   int total = 0;
   for (const auto &chunk : chunks) {
-    Vec p = chunk.center - world.camera;
-    auto farthest = [&](Vec n) {
-      return p.x * n.x + p.z * n.z + chunk.extent.x * std::abs(n.x) +
-             chunk.extent.z * std::abs(n.z);
-    };
-    if (farthest(edge + right) < 0 || farthest(edge - right) < 0)
+    float distance;
+    if (!inView(world, chunk.center, chunk.extent, aspect, focal, flip, distance))
       continue;
-    // The mirror flips world Y before the eye offset. Both views use the same shifted horizon.
-    float y = flip * chunk.center.y - world.camera.y, height = farthest(forward) / focal;
-    if (y - chunk.extent.y > .84f * height || y + chunk.extent.y < -1.16f * height)
-      continue;
-    int depth = int((p.x * forward.x + p.z * forward.z) / 5);
+    int depth = int(distance / 5);
     visible.push_back({depth, chunk.first, chunk.count});
     total += chunk.count;
   }
@@ -280,7 +284,8 @@ void Renderer::frame(const World &world, int w, int h, float seconds, bool moved
   updateShadow |= (actors.vertices > 0 || movingModels) && (lastTick != world.tick || moved);
   float aspect = float(w) / h;
   bool updateMirror = updateShadow || mirror.width != w / 2 || mirror.height != h / 2 ||
-                      reflectedYaw != world.yaw || reflectedFov != world.fov ||
+                      reflectedYaw != world.yaw || reflectedPitch != world.pitch ||
+                      reflectedRoll != world.roll || reflectedFov != world.fov ||
                       reflectedAspect != aspect || reflectedEye.x != world.camera.x ||
                       reflectedEye.y != world.camera.y || reflectedEye.z != world.camera.z;
   float angle = world.yaw * .017453293f;
@@ -297,6 +302,11 @@ void Renderer::frame(const World &world, int w, int h, float seconds, bool moved
     glUniform1f(glGetUniformLocation(p, "daylight"), world.daylight);
     glUniform3f(glGetUniformLocation(p, "eye"), world.camera.x, world.camera.y, world.camera.z);
     glUniform2f(glGetUniformLocation(p, "rotation"), std::cos(angle), std::sin(angle));
+    auto axes = world.basis();
+    glUniform3f(glGetUniformLocation(p, "camRight"), axes.right.x, axes.right.y, axes.right.z);
+    glUniform3f(glGetUniformLocation(p, "camUp"), axes.up.x, axes.up.y, axes.up.z);
+    glUniform3f(glGetUniformLocation(p, "camForward"), axes.forward.x, axes.forward.y,
+                axes.forward.z);
   }
   if (updateShadow) {
     glUseProgram(shadow);
@@ -330,6 +340,8 @@ void Renderer::frame(const World &world, int w, int h, float seconds, bool moved
     checkGL("reflection");
     reflectedEye = world.camera;
     reflectedYaw = world.yaw;
+    reflectedPitch = world.pitch;
+    reflectedRoll = world.roll;
     reflectedFov = world.fov;
     reflectedAspect = aspect;
 #ifdef __ANDROID__
