@@ -2,7 +2,10 @@
 namespace rylvo::shaders {
 constexpr auto lighting = R"glsl(
 uniform vec3 eye,camRight,camUp,camForward;
-uniform float sun,daylight,focal;
+uniform float sun,daylight,focal,murk,waves;
+// Weather fog: thickens distance fog and greys its colour.
+float murky(float fog,float dist){return murk>0.?1.-(1.-fog)*exp(-max(dist-2.,0.)*murk*.11):fog;}
+vec3 murkMist(vec3 mist){return mix(mist,vec3(.70,.73,.77)*(.62+.38*daylight),murk*.75);}
 uniform vec2 shadowOrigin;
 uniform sampler2DShadow shadowMap;
 vec2 foliageUV(vec2 tex){
@@ -73,6 +76,8 @@ void main(){
   mist=mix(vec3(.63,.71,.81),vec3(1.,.846,.64),light*(.42+.58*haze));
   mist=mix(mist,vec3(.856,.897,.927),daylight);
   fog*=1.-daylight*.083;
+  fog=murky(fog,dist);
+  mist=murkMist(mist);
   tint=color;
   if(material.x>=0.){
     tint*=mix(.46,1.21,tex.y)*mix(.55,1.,sunlight(point));
@@ -276,8 +281,8 @@ void main(){
   vec3 lit=ambient*diffuse+env*f0*(1.-.52*rough)+direct*(diffuse*(1.-f)+spec*f);
   vec3 col=pow(max(lit,vec3(0.)),vec3(1./2.2));
   col/=1.+max(col-.67,vec3(0.))*.78;
-  float fog=1.-exp(-max(length(eye.xz-point.xz)-13.,0.)*.0073);
-  vec3 mist=mix(vec3(.67,.72,.81),vec3(.856,.897,.927),daylight);
+  float fog=murky(1.-exp(-max(length(eye.xz-point.xz)-13.,0.)*.0073),length(eye.xz-point.xz));
+  vec3 mist=murkMist(mix(vec3(.67,.72,.81),vec3(.856,.897,.927),daylight));
   pixel=vec4(mix(col*(mirror<0.?.84:1.),mist,fog),mask);
 }
 )glsl";
@@ -318,7 +323,7 @@ void main(){
     vec2 a=texture(grain,q*.48+flow).rg-.5;
     vec2 b=texture(grain,q-flow*1.25).ba-.5;
     vec2 c=texture(grain,q*3.7+flow*2.1).rg-.5;
-    vec2 normal=a*.66+b*.52+c*.35;
+    vec2 normal=(a*.66+b*.52+c*.35)*waves;
     vec2 delta=normal*vec2(.028,.059)*smoothstep(.0,.075,depth)*(1.-.68*daylight);
     vec4 reflected=texture(reflection,uv+delta);
     vec3 sky=atmosphere(r+(camRight*(delta.x*aspect)+camUp*delta.y)*(2./focal));
@@ -332,9 +337,52 @@ void main(){
     float ray=dot(normalize(dir),normalize(vec2(sun,-1.)));
     float sparkle=exp((ray-1.)*264.)*smoothstep(.24,.63,normal.y+.1*normal.x);
     col+=vec3(1.,.82,.47)*sparkle*(1.-reflected.a)*(1.-daylight)*light;
-  }else col=atmosphere(r);
+    float far=eye.y*length(dir)/max(.009,depth);
+    col=mix(col,murkMist(mix(vec3(.63,.71,.81),vec3(.856,.897,.927),daylight)),murky(0.,far));
+  }else{
+    col=atmosphere(r);
+    float up=clamp(r.y*inversesqrt(max(dot(r.xz,r.xz),1e-8)),0.,1.);
+    col=mix(col,murkMist(mix(vec3(.63,.71,.81),vec3(.856,.897,.927),daylight)),murk*(.97-.55*up));
+  }
   col*=1.-.21*dot(uv-.5,uv-.5);
   pixel=vec4(col,1.);
+}
+)glsl";
+constexpr auto particle = R"glsl(
+layout(location=0) in vec4 body;  // position, size
+layout(location=1) in vec4 paint; // colour, opacity
+layout(location=2) in vec2 extra; // stretch, glow
+uniform float aspect,mirror;
+out vec2 corner;
+out vec4 col;
+out float glowing,haze;
+void main(){
+  vec2 c=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
+  corner=c;
+  vec3 up=extra.x>1.01?vec3(0.,1.,0.):camUp;
+  vec3 point=body.xyz+camRight*c.x*body.w+up*c.y*body.w*extra.x;
+  vec3 p=vec3(point.x,point.y*mirror,point.z)-eye;
+  float d=dot(p,camForward);
+  gl_Position=vec4(dot(p,camRight)*focal/aspect,dot(p,camUp)*focal+.16*d,1.0004*d-.12,d);
+  haze=murky(1.-exp(-max(length(p.xz)-13.,0.)*.004),length(p.xz));
+  col=paint;
+  glowing=extra.y;
+}
+)glsl";
+constexpr auto particleSurface = R"glsl(
+in vec2 corner;
+in vec4 col;
+in float glowing,haze;
+out vec4 pixel;
+void main(){
+  float r=dot(corner,corner);
+  if(r>1.)discard;
+  float a=col.a*(1.-r)*(1.-r);
+  vec3 lit=mix(col.rgb*(.42+.58*max(daylight,.35)),col.rgb*(1.+.5*(1.-r)),glowing);
+  vec3 mist=murkMist(mix(vec3(.63,.71,.81),vec3(.856,.897,.927),daylight));
+  lit=mix(lit,mist,haze*(1.-.6*glowing));
+  a*=1.-.5*haze*glowing;
+  pixel=vec4(lit*a,a*(1.-glowing)); // Premultiplied; glowing particles add light
 }
 )glsl";
 } // namespace rylvo::shaders

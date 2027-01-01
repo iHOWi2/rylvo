@@ -53,6 +53,26 @@ struct Body {
   float density = 0; // kg/m3; 0 means the default for the kind
   float friction = .6f, restitution = .2f;
 };
+// A particle emitter (kind "effect"). Particles are a pure function of time, so effects
+// are deterministic, undoable and exact at any frame time.
+struct Effect {
+  std::string type; // Preset: smoke, steam, fire, sparks, splash, dust, fountain
+  float rate = 0, lifetime = 1, size0 = 1, size1 = 1, speed = 0, spread = 0, gravity = 0, drag = 0,
+        opacity = 1, glow = 0, turbulence = 0, wind = 0, start = 0;
+  Vec color0{1, 1, 1}, color1{1, 1, 1};
+  std::optional<float> end;
+  int burst = 0; // Particles released at once at start; 0 for a continuous stream
+  Json source;   // The validated "effect" object, kept for snapshots
+};
+// Scene-wide weather. wind is horizontal (y unused), in m/s.
+struct Weather {
+  float rain = 0, snow = 0, fog = 0, waves = 1;
+  Vec wind;
+  bool operator==(const Weather &o) const {
+    return rain == o.rain && snow == o.snow && fog == o.fog && waves == o.waves &&
+           wind.x == o.wind.x && wind.z == o.wind.z;
+  }
+};
 // Playback of one animation clip of a model; several layers blend by weight.
 struct ClipPlayback {
   std::string name;
@@ -73,6 +93,7 @@ struct Entity {
   std::vector<ClipPlayback> clips;
   std::vector<std::string> tags; // Free labels for queries
   Json meta;                     // Free JSON data kept with the entity (game state, notes)
+  std::optional<Effect> effect;
   // Full orientation, including the legacy model yaw.
   Quat orientation() const { return kind == "model" ? rotation * yawQuat(yaw) : rotation; }
   // Entities that change position over time; they are redrawn every tick.
@@ -105,7 +126,7 @@ struct Key {
   bool spline = false;
   std::optional<Vec> position, color;
   std::optional<Quat> rotation;
-  std::optional<float> yaw, pitch, roll, fov, scale, sun, daylight;
+  std::optional<float> yaw, pitch, roll, fov, scale, sun, daylight, rain, snow, fog, waves;
 };
 using Track = std::vector<Key>;
 struct Animation {
@@ -135,6 +156,7 @@ struct World {
   std::map<std::string, std::shared_ptr<const Model>> models;
   float pitch = 0, roll = 0;
   Animation animation;
+  Weather weather;
   CameraBasis basis() const { return cameraBasis(yaw, pitch, roll); }
   // Applies animation tracks, follow and look_at at a time in seconds.
   void animate(double seconds);

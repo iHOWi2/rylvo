@@ -13,7 +13,7 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 API = 'https://api.polyhaven.com/'
-AGENT = 'Rylvo/0.9 (https://github.com/iHOWi2/rylvo; 3D asset browser)'
+AGENT = 'Rylvo/0.10 (https://github.com/iHOWi2/rylvo; 3D asset browser)'
 SOURCE = {'provider': 'Poly Haven', 'license': 'CC0'}
 
 

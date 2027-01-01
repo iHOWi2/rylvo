@@ -2,7 +2,14 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.9.0 · unreleased
+## 0.10.0 · unreleased
+
+### Added
+- Particle effects: entities of kind `effect` with presets smoke, steam, fire, sparks, splash, dust and fountain, every parameter overridable. Particles are a pure function of time (deterministic, exact at every frame, unaffected by undo), leave trails behind moving emitters, are reflected in the water, and are reported by `look`.
+- Scene `weather`: rain and snow around the camera, fog, wind and wave strength; rain, snow, fog and waves can be keyed in `animation.environment`. Default weather renders exactly as before.
+- Skill `rylvo-effects`, docs/effects.md and `examples/storm.json`.
+
+## 0.9.0
 
 ### Added
 - Undo and redo with a session history of 200 changes (`undo`, `redo`, `history`); a failed change now always leaves the world as it was.

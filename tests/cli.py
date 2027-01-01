@@ -831,3 +831,65 @@ with tempfile.TemporaryDirectory() as tmp:
     journal.write_text('\n'.join(lines) + '\n')
     replayed = subprocess.run([exe, 'replay', str(edit_scene), str(journal)], capture_output=True, text=True)
     assert replayed.returncode == 1 and json.loads(replayed.stdout)['result']['mismatches'][0]['line'] == 5
+
+    # Effects and weather: stateless particles, not solid, reported by look, validated.
+    fx_scene = Path(tmp) / 'fx.json'
+    fx_scene.write_text(json.dumps({'camera': [0, 2.5, 12], 'landscape': False, 'daylight': 1,
+        'weather': {'wind': [2, 0]},
+        'entities': {'fire': {'kind': 'effect', 'position': [1, 0, 2], 'effect': {'type': 'fire'}},
+                     'smoke': {'kind': 'effect', 'position': [-2, 0, 0], 'effect': {'type': 'smoke', 'rate': 10}},
+                     'splash': {'kind': 'effect', 'position': [3, 0, 0], 'effect': {'type': 'splash', 'start': 0.5}},
+                     'crate': {'kind': 'box', 'position': [1, 3, 2], 'body': {}}},
+        'animation': {'environment': [{'time': 0, 'rain': 0, 'fog': 0}, {'time': 2, 'rain': 1, 'fog': 0.5}]}}))
+    with subprocess.Popen([exe, 'serve', str(fx_scene)], text=True, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE) as proc:
+        request('step', frames=60)
+        view = request('look', width=640, height=360)
+        effects = {e['id']: e for e in view['effects']}
+        assert effects['fire']['visible'] > 10 and len(effects['fire']['bbox']) == 4, effects
+        assert effects['splash']['particles'] == 120  # Burst released at 0.5 s
+        assert view['weather'] == {'rain': 0.5, 'snow': 0, 'fog': 0.25}  # Keyed weather at t = 1
+        # Particles are a function of time: undo and replay give the same frame.
+        request('checkpoint', name='t1')
+        request('step', frames=30)
+        request('restore', name='t1')
+        assert request('look', width=640, height=360)['effects'] == view['effects']
+        # Effects are not solid: rays and bodies pass through them.
+        assert request('raycast', origin=[1, 5, 2], direction=[0, -1, 0], ignore=['crate'])['hit']['surface'] == 'water'
+        assert [c for c in request('step', frames=120)['contacts'] if 'fire' in (c['a'], c['b'])] == []
+        proc.stdin.close()
+        assert proc.wait(timeout=10) == 0
+    fresh = json.loads(fx_scene.read_text())
+    fresh['tick'] = 60
+    (Path(tmp) / 'fx60.json').write_text(json.dumps(fresh))
+    with subprocess.Popen([exe, 'serve', str(Path(tmp) / 'fx60.json')], text=True, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE) as proc:
+        assert request('look', width=640, height=360)['effects'] == view['effects']  # No hidden state
+        proc.stdin.close()
+        proc.wait(timeout=10)
+    for entity, path in (({'kind': 'effect', 'position': [0, 0, 0]}, 'entities.x.effect: required'),
+                         ({'kind': 'effect', 'position': [0, 0, 0], 'effect': {'type': 'lava'}}, 'entities.x.effect.type'),
+                         ({'kind': 'effect', 'position': [0, 0, 0], 'effect': {'type': 'smoke', 'rate': 1000}},
+                          'entities.x.effect: rate x lifetime'),
+                         ({'kind': 'effect', 'position': [0, 0, 0], 'effect': {'type': 'fire'}, 'body': {}}, 'entities.x.body'),
+                         ({'kind': 'box', 'position': [0, 0, 0], 'effect': {'type': 'fire'}}, 'entities.x.effect: only')):
+        bad = {'camera': [0, 3, 8], 'landscape': False, 'entities': {'x': entity}}
+        (Path(tmp) / 'bad.json').write_text(json.dumps(bad))
+        failure = json.loads(subprocess.run([exe, 'inspect', str(Path(tmp) / 'bad.json')], capture_output=True,
+                                            text=True).stdout)
+        assert failure['code'] == 'invalid_field' and failure['error'].startswith(path), failure
+    if '--gpu' in sys.argv:
+        plain = Path(tmp) / 'plain.png'
+        lit = Path(tmp) / 'lit.png'
+        calm = json.loads(fx_scene.read_text())
+        calm['entities'] = {'crate': calm['entities']['crate']}
+        calm.pop('animation')
+        calm['tick'] = 60
+        (Path(tmp) / 'calm.json').write_text(json.dumps(calm))
+        cli('render', str(Path(tmp) / 'calm.json'), str(plain), '160', '90')
+        cli('render', str(Path(tmp) / 'fx60.json'), str(lit), '160', '90')  # Effects one second in
+        assert plain.read_bytes() != lit.read_bytes()
+        frames_dir = Path(tmp) / 'fx_frames'
+        run = subprocess.run([exe, 'record', str(fx_scene), str(frames_dir), '0.2', '64', '36'],
+                             capture_output=True, text=True)
+        assert json.loads(run.stdout)['ok'] and len({p.read_bytes() for p in frames_dir.iterdir()}) == 6

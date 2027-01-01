@@ -226,11 +226,146 @@
           "minItems": 3,
           "type": "array"
         },
+        "effect": {
+          "additionalProperties": false,
+          "description": "Kind effect only: a particle emitter. Particles leave along the entity's up axis (turn it with rotation); scale multiplies sizes and distances, color tints. Not solid.",
+          "properties": {
+            "burst": {
+              "description": "Release this many particles at once at start instead of a stream (splash).",
+              "maximum": 4096,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "color": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/rgb"
+                },
+                {
+                  "items": {
+                    "$ref": "#/$defs/rgb"
+                  },
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "type": "array"
+                }
+              ],
+              "description": "RGB, or [start RGB, end RGB]."
+            },
+            "drag": {
+              "description": "How fast particles lose their launch speed.",
+              "maximum": 10,
+              "minimum": 0,
+              "type": "number"
+            },
+            "end": {
+              "description": "Scene seconds when emission stops; live particles finish.",
+              "maximum": 86400,
+              "minimum": 0,
+              "type": "number"
+            },
+            "glow": {
+              "description": "1 adds light (fire, sparks); 0 covers (smoke).",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "gravity": {
+              "description": "Vertical acceleration in m/s2: negative falls (sparks -9.81), positive rises (smoke).",
+              "maximum": 50,
+              "minimum": -50,
+              "type": "number"
+            },
+            "lifetime": {
+              "description": "Seconds each particle lives. rate x lifetime is at most 4096.",
+              "maximum": 60,
+              "minimum": 0.05,
+              "type": "number"
+            },
+            "opacity": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "rate": {
+              "description": "Particles per second.",
+              "maximum": 2000,
+              "minimum": 0,
+              "type": "number"
+            },
+            "size": {
+              "anyOf": [
+                {
+                  "maximum": 50,
+                  "minimum": 0.001,
+                  "type": "number"
+                },
+                {
+                  "items": {
+                    "maximum": 50,
+                    "minimum": 0.001,
+                    "type": "number"
+                  },
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "type": "array"
+                }
+              ],
+              "description": "Radius in metres, or [start, end]."
+            },
+            "speed": {
+              "description": "Launch speed in m/s.",
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            "spread": {
+              "description": "Cone half-angle in degrees.",
+              "maximum": 180,
+              "minimum": 0,
+              "type": "number"
+            },
+            "start": {
+              "description": "Scene seconds when emission begins.",
+              "maximum": 86400,
+              "minimum": 0,
+              "type": "number"
+            },
+            "turbulence": {
+              "maximum": 10,
+              "minimum": 0,
+              "type": "number"
+            },
+            "type": {
+              "description": "Preset; every other field overrides it.",
+              "enum": [
+                "smoke",
+                "steam",
+                "fire",
+                "sparks",
+                "splash",
+                "dust",
+                "fountain"
+              ]
+            },
+            "wind": {
+              "description": "How strongly weather.wind pushes the particles.",
+              "maximum": 2,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
         "kind": {
-          "description": "Built-in shape, or model for a glTF/GLB asset.",
+          "description": "Built-in shape, effect for a particle emitter, or model for a glTF/GLB asset.",
           "enum": [
             "boat",
             "box",
+            "effect",
             "island",
             "pine",
             "rock",
@@ -372,6 +507,21 @@
         "ease": {
           "$ref": "#/$defs/ease"
         },
+        "fog": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "rain": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "snow": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
         "sun": {
           "maximum": 1,
           "minimum": -1,
@@ -379,6 +529,11 @@
         },
         "time": {
           "$ref": "#/$defs/time"
+        },
+        "waves": {
+          "maximum": 3,
+          "minimum": 0,
+          "type": "number"
         }
       },
       "required": [
@@ -398,6 +553,16 @@
       "items": {
         "maximum": 10000,
         "minimum": -10000,
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    },
+    "rgb": {
+      "items": {
+        "maximum": 1,
+        "minimum": 0,
         "type": "number"
       },
       "maxItems": 3,
@@ -597,6 +762,54 @@
       "maximum": 100000000,
       "minimum": 0,
       "type": "integer"
+    },
+    "weather": {
+      "additionalProperties": false,
+      "description": "Rain and snow around the camera, fog, wind and wave strength. rain, snow, fog and waves can be keyed in animation.environment.",
+      "properties": {
+        "fog": {
+          "default": 0,
+          "description": "0 clear, 1 dense fog.",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "rain": {
+          "default": 0,
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "snow": {
+          "default": 0,
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "waves": {
+          "default": 1,
+          "description": "Wave strength on the water: 0 calm mirror, 3 stormy.",
+          "maximum": 3,
+          "minimum": 0,
+          "type": "number"
+        },
+        "wind": {
+          "default": [
+            0,
+            0
+          ],
+          "description": "Horizontal wind [x, z] in m/s; it drifts rain, snow and effect particles.",
+          "items": {
+            "maximum": 50,
+            "minimum": -50,
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "type": "object"
     },
     "yaw": {
       "default": 0,

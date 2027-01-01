@@ -321,7 +321,7 @@
       },
       "type": "object",
       "title": "look",
-      "description": "What the camera sees: visible entities with share of the image, pixel bounding box [x0, y0, x1, y1] and distance, largest first, plus sky, water and terrain shares. Works without a GPU.",
+      "description": "What the camera sees: visible entities with share of the image, pixel bounding box [x0, y0, x1, y1] and distance, largest first, plus sky, water and terrain shares, the visible particles and bounding box of each effect, and the weather. Works without a GPU.",
       "required": [
         "op"
       ]
@@ -595,11 +595,160 @@
               "minItems": 3,
               "type": "array"
             },
+            "effect": {
+              "additionalProperties": false,
+              "description": "Kind effect only: a particle emitter. Particles leave along the entity's up axis (turn it with rotation); scale multiplies sizes and distances, color tints. Not solid.",
+              "properties": {
+                "burst": {
+                  "description": "Release this many particles at once at start instead of a stream (splash).",
+                  "maximum": 4096,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "color": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "maximum": 1,
+                        "minimum": 0,
+                        "type": "number"
+                      },
+                      "maxItems": 3,
+                      "minItems": 3,
+                      "type": "array"
+                    },
+                    {
+                      "items": {
+                        "items": {
+                          "maximum": 1,
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        "maxItems": 3,
+                        "minItems": 3,
+                        "type": "array"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    }
+                  ],
+                  "description": "RGB, or [start RGB, end RGB]."
+                },
+                "drag": {
+                  "description": "How fast particles lose their launch speed.",
+                  "maximum": 10,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "end": {
+                  "description": "Scene seconds when emission stops; live particles finish.",
+                  "maximum": 86400,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "glow": {
+                  "description": "1 adds light (fire, sparks); 0 covers (smoke).",
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "gravity": {
+                  "description": "Vertical acceleration in m/s2: negative falls (sparks -9.81), positive rises (smoke).",
+                  "maximum": 50,
+                  "minimum": -50,
+                  "type": "number"
+                },
+                "lifetime": {
+                  "description": "Seconds each particle lives. rate x lifetime is at most 4096.",
+                  "maximum": 60,
+                  "minimum": 0.05,
+                  "type": "number"
+                },
+                "opacity": {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "rate": {
+                  "description": "Particles per second.",
+                  "maximum": 2000,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "size": {
+                  "anyOf": [
+                    {
+                      "maximum": 50,
+                      "minimum": 0.001,
+                      "type": "number"
+                    },
+                    {
+                      "items": {
+                        "maximum": 50,
+                        "minimum": 0.001,
+                        "type": "number"
+                      },
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    }
+                  ],
+                  "description": "Radius in metres, or [start, end]."
+                },
+                "speed": {
+                  "description": "Launch speed in m/s.",
+                  "maximum": 100,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "spread": {
+                  "description": "Cone half-angle in degrees.",
+                  "maximum": 180,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "start": {
+                  "description": "Scene seconds when emission begins.",
+                  "maximum": 86400,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "turbulence": {
+                  "maximum": 10,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "type": {
+                  "description": "Preset; every other field overrides it.",
+                  "enum": [
+                    "smoke",
+                    "steam",
+                    "fire",
+                    "sparks",
+                    "splash",
+                    "dust",
+                    "fountain"
+                  ]
+                },
+                "wind": {
+                  "description": "How strongly weather.wind pushes the particles.",
+                  "maximum": 2,
+                  "minimum": 0,
+                  "type": "number"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
             "kind": {
-              "description": "Built-in shape, or model for a glTF/GLB asset.",
+              "description": "Built-in shape, effect for a particle emitter, or model for a glTF/GLB asset.",
               "enum": [
                 "boat",
                 "box",
+                "effect",
                 "island",
                 "pine",
                 "rock",

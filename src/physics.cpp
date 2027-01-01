@@ -235,6 +235,8 @@ struct Physics::Impl {
       }
     }
     for (const auto &[id, e] : world.entities) {
+      if (e.effect)
+        continue; // Particles are not solid.
       bool dynamic = bool(e.body), kinematic = !dynamic && e.moving();
       auto shape = this->shape(world, id, e, dynamic);
       auto q = e.orientation();
@@ -303,7 +305,7 @@ Json Physics::step(World &world, int frames) {
   // Kinematic entities follow exactly the same per-tick sums as World::step.
   std::map<std::string, Vec> paths;
   for (const auto &[id, e] : world.entities)
-    if (!e.body && e.moving())
+    if (!e.body && !e.effect && e.moving())
       paths[id] = e.position;
   auto gravity = s.system->GetGravity();
   for (int n = 0; n < frames; n++) {
