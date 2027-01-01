@@ -167,9 +167,20 @@ int Renderer::drawModels(const World &world, float aspect, float focal, float fl
     auto q = e.orientation();
     // World-space box of the turned model: |R| times the half extents.
     Vec axes[3] = {q.rotate({1, 0, 0}), q.rotate({0, 1, 0}), q.rotate({0, 0, 1})};
-    auto center = (model.high + model.low) * (.5f * e.scale);
-    // Animated poses can leave the rest bounds; cull against a box half again as large.
-    auto half = (model.high - model.low) * (.5f * e.scale * (e.clips.empty() ? 1.f : 1.5f));
+    // Skinned models are culled by the box of their current pose, not the rest pose.
+    const std::vector<Mat4> *pose = nullptr;
+    Vec low = model.low, high = model.high;
+    if (model.skinned()) {
+      auto &cached = poseCache[id];
+      if (cached.second.empty() || cached.first != clock) {
+        model.palette(model.layers(e.clips, clock), cached.second);
+        cached.first = clock;
+      }
+      pose = &cached.second;
+      model.posedBounds(*pose, low, high);
+    }
+    auto center = (high + low) * (.5f * e.scale);
+    auto half = (high - low) * (.5f * e.scale);
     Vec a = e.position + q.rotate(center);
     Vec r{
         std::abs(axes[0].x) * half.x + std::abs(axes[1].x) * half.y + std::abs(axes[2].x) * half.z,
@@ -189,14 +200,8 @@ int Renderer::drawModels(const World &world, float aspect, float focal, float fl
         continue;
     }
     batch.visible.push_back({e.position, e.scale, e.color, q});
-    if (model.skinned()) {
-      auto &cached = poseCache[id];
-      if (cached.second.empty() || cached.first != clock) {
-        model.palette(model.layers(e.clips, clock), cached.second);
-        cached.first = clock;
-      }
-      batch.poses.push_back(&cached.second);
-    }
+    if (pose)
+      batch.poses.push_back(pose);
   }
   std::erase_if(poseCache, [&](const auto &item) { return !world.entities.contains(item.first); });
   int triangles = 0;

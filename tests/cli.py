@@ -669,7 +669,8 @@ with tempfile.TemporaryDirectory() as tmp:
                   struct.pack('<%dH' % len(idx), *idx),
                   struct.pack('<32f', 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1, 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,-1,0,1),
                   struct.pack('<2f', 0, 1), struct.pack('<8f', 0, 0, 0, 1, 0, 0, h, h),
-                  struct.pack('<6f', 0, 0, 0, 0, 1, 0), struct.pack('<2f', 0, 0.5)]
+                  struct.pack('<6f', 0, 0, 0, 0, 1, 0), struct.pack('<2f', 0, 0.5),
+                  struct.pack('<6f', 0, 0, 0, 12, 0, 0)]
         blob, views = b'', []
         for c in chunks:
             views.append({'buffer': 0, 'byteOffset': len(blob), 'byteLength': len(c)})
@@ -682,7 +683,8 @@ with tempfile.TemporaryDirectory() as tmp:
                      dict(bufferView=5, componentType=5126, count=2, type='SCALAR', min=[0], max=[1]),
                      dict(bufferView=6, componentType=5126, count=2, type='VEC4'),
                      dict(bufferView=7, componentType=5126, count=2, type='VEC3'),
-                     dict(bufferView=8, componentType=5126, count=2, type='SCALAR', min=[0], max=[0.5])]
+                     dict(bufferView=8, componentType=5126, count=2, type='SCALAR', min=[0], max=[0.5]),
+                     dict(bufferView=9, componentType=5126, count=2, type='VEC3')]
         def clip(name, input, output, node, path, interpolation='LINEAR'):
             return {'name': name, 'samplers': [{'input': input, 'output': output, 'interpolation': interpolation}],
                     'channels': [{'sampler': 0, 'target': {'node': node, 'path': path}}]}
@@ -693,14 +695,14 @@ with tempfile.TemporaryDirectory() as tmp:
             'skins': [{'joints': [0, 1], 'inverseBindMatrices': 4}],
             'meshes': [{'primitives': [{'attributes': {'POSITION': 0, 'JOINTS_0': 1, 'WEIGHTS_0': 2}, 'indices': 3}]}],
             'animations': [clip('Bend', 5, 6, 1, 'rotation'), clip('Lift', 5, 7, 0, 'translation'),
-                           clip('Snap', 8, 6, 1, 'rotation', 'STEP')],
+                           clip('Snap', 8, 6, 1, 'rotation', 'STEP'), clip('Fly', 5, 9, 0, 'translation')],
             'accessors': accessors, 'bufferViews': views,
             'buffers': [{'byteLength': len(blob), 'uri': 'data:application/octet-stream;base64,' +
                          __import__('base64').b64encode(blob).decode()}]}))
     make_rig(Path(tmp) / 'rig.gltf')
     info = cli('assets', 'inspect', str(Path(tmp) / 'rig.gltf'))
     assert info['animated'] and info['joints'] == 2
-    assert [(c['name'], c['duration']) for c in info['clips']] == [('Bend', 1), ('Lift', 1), ('Snap', 0.5)]
+    assert [(c['name'], c['duration']) for c in info['clips']] == [('Bend', 1), ('Lift', 1), ('Snap', 0.5), ('Fly', 1)]
     def rig_bounds(clips, tick):
         rig_scene = Path(tmp) / 'rig.json'
         entity = {'kind': 'model', 'asset': 'rig.gltf', 'position': [0, 0, 0]}
@@ -748,6 +750,18 @@ with tempfile.TemporaryDirectory() as tmp:
         assert json.loads(run.stdout)['ok'], run.stdout
         pngs = sorted(frames_dir.iterdir())
         assert len(pngs) == 6 and len({p.read_bytes() for p in pngs}) == 6  # The pose changes every frame
+        if shutil.which('ffmpeg'):
+            # A clip that carries the model 24 m away: culling must use the pose, not the rest box.
+            rig_scene.write_text(json.dumps({'camera': [24, 3, 10], 'landscape': False, 'daylight': 1, 'tick': 60,
+                                             'entities': {'rig': {'kind': 'model', 'asset': 'rig.gltf',
+                                                                  'position': [0, 0, 0], 'scale': 2, 'color': [1, 0, 0],
+                                                                  'clips': [{'name': 'Fly', 'loop': False}]}}}))
+            flown = Path(tmp) / 'flown.png'
+            assert cli('render', str(rig_scene), str(flown), '160', '90')['file']
+            rgb = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(flown), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+                                 capture_output=True).stdout
+            red = sum(1 for i in range(0, len(rgb), 3) if rgb[i] > rgb[i + 1] + 60 and rgb[i] > rgb[i + 2] + 60)
+            assert red > 20, red
 
     # Editing: undo/redo, atomic batches, dry runs, entity helpers, tags, diff and journals.
     edit_scene = Path(tmp) / 'edit.json'

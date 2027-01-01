@@ -12,6 +12,9 @@ All notable changes to Rylvo are documented here. The project follows [Semantic 
 - `diff` against a checkpoint or the previous step.
 - `serve --journal FILE` and `rylvo replay` to record sessions and check that they replay identically.
 
+### Fixed
+- Animated models were culled with their rest bounds enlarged by half, so clips that moved geometry farther (a jump, a long swing, a flight) could make a visible model or its shadow disappear. Culling now uses a box that provably holds the current pose: each joint's bind-space vertex box moved by its matrix. The fuzzer checks that every posed vertex lies inside it.
+
 ## 0.8.0
 
 ### Added
