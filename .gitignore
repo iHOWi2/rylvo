@@ -1,0 +1,6 @@
+/build*/
+/.cache/
+/.vs/
+/out/
+/frame.png
+/compile_commands.json
