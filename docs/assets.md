@@ -19,6 +19,7 @@ rylvo assets credits assets
 | `polyhaven` | models, PBR textures, HDRI skies | CC0 | none |
 | `ambientcg` | PBR materials | CC0 | none |
 | `khronos` | glTF sample models (Fox, Duck, ...) | per model (CC0, CC-BY 4.0, ...) | none |
+| `freesound` | sounds | CC0 and CC-BY only | API key in `FREESOUND_TOKEN` |
 | `sketchfab` | downloadable models | only CC0, CC-BY 4.0, CC-BY-SA 4.0 are fetched | API token in `SKETCHFAB_TOKEN` |
 
 `search [query] [--type model|material|hdri] [--source S] [--limit N]` combines words with AND over names, tags and categories; without `--source` it asks every free source of that type (Sketchfab only when named). Results carry `id`, name, license, authors and the source page. Poly Haven and Khronos indexes are cached for 24 hours under `$XDG_CACHE_HOME/rylvo` (or `~/.cache/rylvo`); when refreshing fails an older copy is used and `stale` is true.
@@ -30,6 +31,7 @@ rylvo assets credits assets
 | model | `ID-1k/model.gltf`, `khronos-Name/model.glb`, `sketchfab-uid/model.glb` | an entity `asset` |
 | material | `ID-1k/material.json`, `ambientcg-ID-1k/material.json` | an entity `material` |
 | hdri | `ID-1k/sky.hdr` | the scene `sky.hdri` |
+| sound | `freesound-ID/sound.mp3` | a kind `sound.file` (see [audio.md](audio.md)) |
 
 The reply's `file` is the path to use and `use` shows a ready entity or sky. Every package has a `rylvo.json` manifest (source, license, authors, page, file sizes and hashes). Downloads are checked against the provider's size and MD5 (Poly Haven) or recorded with SHA-256, staged, and only then made visible; an existing package is verified and reused (`cached: true`), and a modified one is reported as corrupt instead of being overwritten. Only HTTPS hosts of these providers are contacted (redirects to other hosts are refused, and the Sketchfab token is sent only to the Sketchfab API). Packages are limited to 192–256 MiB. Nothing is downloaded while rendering.
 

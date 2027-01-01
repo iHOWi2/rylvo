@@ -177,6 +177,23 @@ serve_json(SF, f'/v3/models/{open_uid}/download', {'glb': {
     'url': 'https://sketchfab-prod-media.s3.amazonaws.com/archives/chair.glb', 'size': 10}})
 serve_file('sketchfab-prod-media.s3.amazonaws.com', '/archives/chair.glb', glb(1.5))
 
+# Freesound: search filtered to open licenses, and MP3 previews on the CDN.
+from urllib.parse import quote
+FREESOUND_FILTER = quote('license:("Creative Commons 0" OR "Attribution")')
+routes['/freesound.org/apiv2/search/text/?page_size=50&fields=id,name,username,license,duration,tags&filter=' +
+       FREESOUND_FILTER + '&query=door&token=fs-key'] = (json.dumps({'results': [
+           {'id': 123, 'name': 'Door slam', 'username': 'bob', 'duration': 1.2, 'tags': ['door'],
+            'license': 'http://creativecommons.org/publicdomain/zero/1.0/'},
+           {'id': 124, 'name': 'Door creak', 'username': 'eve', 'duration': 2.0, 'tags': [],
+            'license': 'http://creativecommons.org/licenses/by-nc/3.0/'}]}).encode(), 'application/json')
+for sound_id, license_url in ((123, 'http://creativecommons.org/publicdomain/zero/1.0/'),
+                              (125, 'http://creativecommons.org/licenses/by-nc/4.0/')):
+    routes[f'/freesound.org/apiv2/sounds/{sound_id}/?fields=id,name,username,license,previews&token=fs-key'] = (
+        json.dumps({'id': sound_id, 'name': 'Door slam', 'username': 'bob', 'license': license_url,
+                    'previews': {'preview-hq-mp3': f'https://cdn.freesound.org/previews/0/{sound_id}_hq.mp3'}}).encode(),
+        'application/json')
+serve_file('cdn.freesound.org', '/previews/0/123_hq.mp3', b'ID3 fake mp3 bytes')
+
 with tempfile.TemporaryDirectory() as tmp:
     tmp = Path(tmp)
     env = dict(os.environ, RYLVO_ASSETS_SERVER=base, XDG_CACHE_HOME=str(tmp / 'cache'))
@@ -199,7 +216,18 @@ with tempfile.TemporaryDirectory() as tmp:
     chairs = cli('search', 'chair', '--source', 'sketchfab')['items']
     assert [(c['id'], c['license']) for c in chairs] == [('sketchfab:' + open_uid, 'CC-BY-4.0')]
     assert 'sources' in cli('search', 'x', '--type', 'hdri', '--source', 'ambientcg', ok=False)
-    assert 'type' in cli('search', 'x', '--type', 'sound', ok=False)
+    assert 'type' in cli('search', 'x', '--type', 'video', ok=False)
+
+    # Sounds come from Freesound with an API key; only CC0 and CC-BY sounds are offered and fetched.
+    assert 'FREESOUND_TOKEN' in cli('search', 'door', '--type', 'sound', ok=False)
+    key = {'FREESOUND_TOKEN': 'fs-key'}
+    doors = cli('search', 'door', '--type', 'sound', extra=key)['items']
+    assert [(d['id'], d['license'], d['authors']) for d in doors] == [('freesound:123', 'CC0', ['bob'])]
+    slam = cli('fetch', 'freesound:123', 'assets', extra=key)
+    assert slam['type'] == 'sound' and slam['file'] == 'assets/freesound-123/sound.mp3'
+    assert slam['use']['entity']['sound']['file'] == slam['file']
+    assert 'not allowed' in cli('fetch', 'freesound:125', 'assets', ok=False, extra=key)
+    assert all('token' not in path for path, auth in seen if path.startswith('/cdn.freesound.org'))
 
     # Fetch: materials, skies and models, each with a manifest and credits.
     bricks = cli('fetch', 'polyhaven:red_bricks', 'assets')
@@ -234,10 +262,11 @@ with tempfile.TemporaryDirectory() as tmp:
     pack = tmp / 'kenney_nature-kit.zip'
     pack.write_bytes(zipped({'License.txt': b'Nature Kit by Kenney (www.kenney.nl)\nLicense: (Creative Commons Zero, CC0)',
                              'Models/GLB format/tree.glb': glb(3), 'Models/GLB format/rock.glb': glb(.5),
-                             'Models/OBJ format/tree.obj': b'o tree'}))
+                             'Models/OBJ format/tree.obj': b'o tree', 'Audio/click.ogg': b'OggS fake'}))
     imported = cli('import', str(pack), 'assets')
     assert imported['license'] == 'CC0' and imported['authors'] == ['Kenney']
     assert [Path(m).name for m in imported['models']] == ['rock.glb', 'tree.glb']
+    assert [Path(m).name for m in imported['sounds']] == ['click.ogg']
     unlicensed = tmp / 'mystery.zip'
     unlicensed.write_bytes(zipped({'thing.glb': glb()}))
     assert '--license' in cli('import', str(unlicensed), 'assets', ok=False)
@@ -246,7 +275,7 @@ with tempfile.TemporaryDirectory() as tmp:
     for text in ('Red Bricks', 'Rob Tuytel', 'Tiles 001', 'ambientCG', 'Dusk Field', 'Duck', 'Sony', 'CC-BY-4.0',
                  'Chair', 'Maker', 'Kenney', 'CC0'):
         assert text in credits, text
-    assert len(cli('credits', 'assets')['assets']) == 6
+    assert len(cli('credits', 'assets')['assets']) == 7 and 'Door slam' in credits
 
     # Engine: built-in primitives, materials and the HDRI sky.
     scene = {'camera': [0, 2, 6], 'landscape': False, 'sun': .3, 'daylight': .8,

@@ -1,6 +1,7 @@
 #include "render.hpp"
 #include "model.hpp"
 #include "mesh.hpp"
+#include "audio.hpp"
 #include "query.hpp"
 #include "effects.hpp"
 #include "physics.hpp"
@@ -82,7 +83,8 @@ const std::map<std::string, std::vector<std::string>> &operations() {
       {"render", {"file", "width", "height", "inline", "objects"}},
       {"record",
        {"file", "width", "height", "fps", "seconds", "frames", "codec", "quality", "bit_depth",
-        "supersample"}},
+        "supersample", "audio"}},
+      {"listen", {"file", "id", "seconds", "spectrogram", "save"}},
       {"raycast", {"origin", "direction", "range", "water", "ignore"}},
       {"pick", {"x", "y", "width", "height"}},
       {"project", {"points", "width", "height"}},
@@ -230,6 +232,8 @@ struct Staging {
       throw Error("io_error", "cannot create " + folder.string() + ": " + error.message());
   }
   static bool frameName(const std::string &name) {
+    if (name == "audio.wav")
+      return true; // The take's sound track belongs to the take
     if (name.size() != 16 || name.rfind("frame_", 0) != 0 || name.substr(12) != ".png")
       return false;
     return std::all_of(name.begin() + 6, name.begin() + 12,
@@ -343,6 +347,105 @@ struct Session {
     }
     return *renderer;
   }
+  // What a sound or the scene sounds like, in words and numbers (and a spectrogram).
+  Json listen(const Json &cmd) {
+    bool picture = cmd.contains("spectrogram") && flag(cmd, "spectrogram");
+    std::vector<float> samples;
+    int channels = 2;
+    Json extra = Json::object();
+    if (cmd.contains("file") + cmd.contains("id") + cmd.contains("seconds") > 1)
+      invalid("give one of file, id or seconds");
+    if (cmd.contains("file") || cmd.contains("id")) {
+      std::shared_ptr<const AudioClip> clip;
+      if (cmd.contains("file"))
+        clip = loadAudio(world.folder / text(cmd, "file"));
+      else {
+        auto id = text(cmd, "id");
+        auto it = world.entities.find(id);
+        if (it == world.entities.end())
+          throw Error("not_found", "id: unknown entity " + id);
+        if (!it->second.sound)
+          invalid("id: " + id + " is not a sound entity");
+        clip = world.sounds.at(it->second.sound->key);
+      }
+      samples = toFloat(*clip);
+      channels = clip->channels;
+      extra["channels"] = channels;
+    } else {
+      double seconds = 2;
+      if (cmd.contains("seconds")) {
+        const auto &v = cmd["seconds"];
+        if (!v.is_number() || v.get<double>() < .1 || v.get<double>() > 60)
+          invalid("seconds: expected 0.1 to 60");
+        seconds = v.get<double>();
+      }
+      // Heard from the camera over the next seconds, on a copy of the world.
+      World copy = world;
+      Physics engine;
+      double t0 = copy.tick / 60.0;
+      std::vector<AudioFrame> frames{{t0, listener(copy), voices(copy)}};
+      for (int i = 0, ticks = int(std::ceil(seconds * 60)); i < ticks; i++) {
+        advance(engine, copy, 1);
+        frames.push_back({copy.tick / 60.0, listener(copy), voices(copy)});
+      }
+      samples = mix(frames, t0, t0 + seconds);
+      struct Heard {
+        float gain = 0, left = 0, right = 0, distance = 0;
+        bool behind = false, playing = false;
+      };
+      std::map<std::string, Heard> heard;
+      for (const auto &f : frames)
+        for (const auto &v : f.voices) {
+          auto [l, r] = gains(v, f.ear);
+          auto &h = heard[v.id];
+          double length = v.clip->seconds() / v.pitch;
+          bool playing =
+              f.time >= v.start && f.time < v.end && (v.loop || f.time < v.start + length);
+          h.playing |= playing;
+          if (playing && std::max(l, r) > h.gain) {
+            Vec d = v.position - f.ear.position;
+            h = {std::max(l, r),
+                 l,
+                 r,
+                 std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z),
+                 d.x * f.ear.forward.x + d.y * f.ear.forward.y + d.z * f.ear.forward.z < 0,
+                 true};
+          }
+        }
+      auto sources = Json::array();
+      for (const auto &[id, h] : heard) {
+        Json s = {{"id", id}, {"playing", h.playing}};
+        if (h.playing) {
+          s["level_db"] = h.gain > 1e-6f ? std::round(200 * std::log10(h.gain)) / 10 : -120;
+          s["side"] = h.left > h.right * 1.3f   ? "left"
+                      : h.right > h.left * 1.3f ? "right"
+                                                : "centre";
+          s["behind"] = h.behind;
+          s["distance"] = std::round(h.distance * 10) / 10;
+        }
+        sources.push_back(s);
+      }
+      std::sort(sources.begin(), sources.end(), [](const Json &a, const Json &b) {
+        return a.value("level_db", -200.0) > b.value("level_db", -200.0);
+      });
+      extra.update({{"from_tick", world.tick}, {"sources", sources}});
+      if (cmd.contains("save")) {
+        auto path = confine(world.folder / text(cmd, "save"));
+        auto wav = wavFile(samples);
+        std::ofstream out(path, std::ios::binary);
+        out.write(reinterpret_cast<const char *>(wav.data()), std::streamsize(wav.size()));
+        if (!out)
+          throw Error("io_error", "cannot write " + path.string());
+        extra["file"] = text(cmd, "save");
+      }
+    }
+    std::vector<uint8_t> image;
+    auto result = analyze(samples, channels, picture ? &image : nullptr);
+    result.update(extra);
+    if (picture)
+      result["spectrogram"] = base64(encodePng(256, 96, image.data(), false));
+    return result;
+  }
   Json record(const Json &cmd) {
     auto file = text(cmd, "file");
     confine(file);
@@ -374,6 +477,8 @@ struct Session {
                                (long long)std::ceil((frames - 1) * 60.0 / fps - 1e-9));
     if (world.tick > 100000000 - ticks)
       throw Error("limit", "tick limit exceeded (at most 100000000)");
+    bool withAudio = cmd.contains("audio") ? flag(cmd, "audio") : true;
+    std::vector<AudioFrame> audioFrames;
     std::unique_ptr<Encoder> encoder;
     std::unique_ptr<Staging> staging;
     if (format.codec == "png")
@@ -410,6 +515,8 @@ struct Session {
       double t = target - double(done - 1);
       World shown = done == 0 || t >= 1 - 1e-9 ? world : between(previous, world, float(t));
       shown.animate((start + target) / 60.0); // Tracks and camera rigs at the exact frame time
+      if (withAudio)
+        audioFrames.push_back({(start + target) / 60.0, listener(shown), voices(shown)});
       r.still(shown, rw, rh, (start + target) / 60.0, true, rendered);
       const auto *frame = &rendered;
       if (factor > 1) {
@@ -437,8 +544,44 @@ struct Session {
     }
     while (done < ticks)
       advance();
+    // Sound: the frames' sources heard from the camera, mixed after the pictures.
+    Json audio = false;
+    struct Scratch {
+      fs::path path;
+      ~Scratch() {
+        std::error_code ignore;
+        if (!path.empty())
+          fs::remove(path, ignore);
+      }
+    } scratch;
+    std::set<std::string> heard;
+    for (const auto &f : audioFrames)
+      for (const auto &v : f.voices)
+        heard.insert(v.id);
+    if (!heard.empty()) {
+      double t0 = double(start) / 60;
+      auto stereo = mix(audioFrames, t0, t0 + double(frames) / fps);
+      auto wav = wavFile(stereo);
+      auto summary = analyze(stereo, 2);
+      audio = {{"sources", heard},
+               {"peak_db", summary["peak_db"]},
+               {"description", summary["description"]}};
+      fs::path target = encoder ? fs::path(file).parent_path() /
+                                      ("." + fs::path(file).filename().string() + ".rylvo-audio-" +
+                                       std::to_string(std::rand()) + ".wav")
+                                : staging->folder / "audio.wav";
+      if (encoder)
+        scratch.path = target;
+      std::ofstream out(target, std::ios::binary);
+      out.write(reinterpret_cast<const char *>(wav.data()), std::streamsize(wav.size()));
+      out.close();
+      if (!out)
+        throw Error("io_error", "cannot write the sound track " + target.string());
+      if (!encoder)
+        bytes += wav.size();
+    }
     if (encoder) {
-      encoder->finish();
+      encoder->finish(scratch.path);
       bytes = size_t(fs::file_size(file));
     } else
       staging->commit();
@@ -457,7 +600,8 @@ struct Session {
                    {"gpu", r.gpu()},
                    {"render_fps", frames / std::max(ms / 1000, 1e-9)},
                    {"tick", world.tick},
-                   {"ticks", ticks}});
+                   {"ticks", ticks},
+                   {"audio", audio}});
     if (world.dynamic())
       result.update({{"contacts", contacts}, {"contacts_total", contactsTotal}});
     if (!world.triggers.empty())
@@ -503,7 +647,7 @@ struct Session {
   // A procedural shape seeded by its id would change under a new id; pin the seed.
   void keepShape(Json &entity, const std::string &id) const {
     const auto &e = world.entities.at(id);
-    if (e.kind != "model" && e.kind != "effect" && !e.variant)
+    if (e.kind != "model" && e.kind != "effect" && e.kind != "sound" && !e.variant)
       entity["variant"] = uint32_t(proceduralSeed(world, id, e) - unsigned(world.seed));
   }
   void changed() {
@@ -883,6 +1027,8 @@ struct Session {
           models[name] = model->info();
       return {{"builtin", catalog()}, {"models", models}};
     }
+    if (op == "listen")
+      return listen(cmd);
     if (op == "model") {
       try {
         return Model(confine(world.folder / text(cmd, "file"))).info();
@@ -1208,7 +1354,17 @@ int main(int argc, char **argv) try {
     std::string sub = argc > 2 ? argv[2] : "";
     if (sub == "list" && argc == 3)
       reply({{"ok", true}, {"result", catalog()}});
-    else if (sub == "inspect" && argc == 4)
+    else if (sub == "inspect" && argc == 4 && [&] {
+               auto e = fs::path(argv[3]).extension().string();
+               std::transform(e.begin(), e.end(), e.begin(),
+                              [](unsigned char c) { return char(std::tolower(c)); });
+               return e == ".wav" || e == ".mp3" || e == ".flac" || e == ".ogg";
+             }()) {
+      auto clip = loadAudio(fs::absolute(argv[3]));
+      auto info = analyze(toFloat(*clip), clip->channels);
+      info["channels"] = clip->channels;
+      reply({{"ok", true}, {"result", info}});
+    } else if (sub == "inspect" && argc == 4)
       try {
         reply({{"ok", true}, {"result", Model(fs::absolute(argv[3])).info()}});
       } catch (const std::exception &error) {
@@ -1244,11 +1400,14 @@ int main(int argc, char **argv) try {
 #ifdef __ANDROID__
     throw Error("unavailable", "play needs a desktop; use render or serve on Termux");
 #else
+    AudioPlayer speakers; // Plays the scene's sounds when an output device exists
+    speakers.update(session.world);
     Renderer(true).play(session.world, [&](World &w, int n) {
       try {
         Session::advance(session.physics, w, n);
       } catch (const Error &) { // Leaving the world stops motion; the viewer stays open
       }
+      speakers.update(w);
     });
     return 0;
 #endif

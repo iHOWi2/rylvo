@@ -2,7 +2,19 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.14.0 · unreleased
+## 0.15.0 · unreleased
+
+### Added
+- Sound: entity kind `sound` with a file (WAV, MP3, FLAC, OGG Vorbis via miniaudio and stb_vorbis) or a synthesized sound; volume, pitch, loop, start/end, spatial or global, range. Sources are mixed at 48 kHz from the camera with distance attenuation and equal-power panning.
+- Synthesizer: 15 presets and fully custom layers (sine, square, saw, triangle, noise; sweeps; ADSR; lowpass/highpass/bandpass filters with sweeps; vibrato; tremolo) with tune, stretch, seed and echo. Deterministic.
+- `listen`: describes a file, a sound entity or what the camera hears over the next seconds in words and numbers (category, description, loudness, attack, decay, brightness, noisiness, pitch and note, pitch movement, onsets, tempo, balance, sources with side and distance), optional spectrogram PNG and WAV export. `rylvo assets inspect` describes audio files.
+- `record` mixes the sound track into videos (AAC, Opus for WebM) or writes audio.wav beside PNG frames; `"audio": false` to skip.
+- The desktop viewer plays the scene's sounds.
+- Trigger action `sound`.
+- Freesound (CC0/CC-BY, FREESOUND_TOKEN) in `rylvo assets search/fetch` and MCP; `import` picks up sounds from packs.
+- docs/audio.md, skill rylvo-audio, tests/audio.py.
+
+## 0.14.0
 
 ### Added
 - Attached entities: `parent` makes position and rotation relative to another entity, which carries the child along (static, moving, animated or simulated parents; up to 16 levels).

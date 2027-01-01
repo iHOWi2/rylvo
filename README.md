@@ -4,7 +4,7 @@
 
 ![Jetty, rendered on Android with Rylvo](assets/jetty.svg)
 
-**[Быстрый старт на русском](docs/ru.md)** · [Agent protocol](docs/protocol.md) · [MCP server](docs/mcp.md) · [Video](docs/video.md) · [Animation](docs/animation.md) · [Effects](docs/effects.md) · [Grading](docs/grading.md) · [Behaviours](docs/behaviors.md) · [Assets](docs/assets.md) · [Agent skills](skills/README.md) · [Builds](https://github.com/iHOWi2/rylvo/actions)
+**[Быстрый старт на русском](docs/ru.md)** · [Agent protocol](docs/protocol.md) · [MCP server](docs/mcp.md) · [Video](docs/video.md) · [Animation](docs/animation.md) · [Effects](docs/effects.md) · [Grading](docs/grading.md) · [Behaviours](docs/behaviors.md) · [Sound](docs/audio.md) · [Assets](docs/assets.md) · [Agent skills](skills/README.md) · [Builds](https://github.com/iHOWi2/rylvo/actions)
 
 Run a scene from the shell, change it with JSON, step time at 60 Hz and capture a PNG. `serve` keeps the scene and renderer alive across requests. No model, editor or network service is required at runtime.
 
@@ -12,7 +12,7 @@ Explore [Tarn](examples/tarn.json), a daylight alpine lake, [Cove](examples/cove
 
 ![Cove, rendered on Android with Rylvo](assets/cove.svg)
 
-Rylvo 0.14 adds attached entities, trigger zones with actions and wind on bodies; 0.13 colour grading (presets, LUTs, bloom, grain, keyed grades); 0.12 free asset libraries, PBR materials and HDRI skies; 0.10 particle effects and weather; 0.9 undo/redo and batches; 0.8 plays skeletal and node animation from glTF files; 0.7 added a cinematic camera (pitch, roll, look-at, follow) and keyframe animation; 0.6 records videos up to 8K and 240 fps (see [Video](docs/video.md)). Rylvo 0.5 added deterministic rigid-body physics: bodies fall, collide, tumble and float by their submerged volume (see [Physics](docs/protocol.md#physics)). This is still an early engine: there is no Android app yet. The catalog is CLI-based, not a graphical store.
+Rylvo 0.15 adds sound (files, a synthesizer, spatial mixing, sound tracks in videos, and listen, which describes sounds to AI agents); 0.14 attached entities, trigger zones with actions and wind on bodies; 0.13 colour grading (presets, LUTs, bloom, grain, keyed grades); 0.12 free asset libraries, PBR materials and HDRI skies; 0.10 particle effects and weather; 0.9 undo/redo and batches; 0.8 plays skeletal and node animation from glTF files; 0.7 added a cinematic camera (pitch, roll, look-at, follow) and keyframe animation; 0.6 records videos up to 8K and 240 fps (see [Video](docs/video.md)). Rylvo 0.5 added deterministic rigid-body physics: bodies fall, collide, tumble and float by their submerged volume (see [Physics](docs/protocol.md#physics)). This is still an early engine: there is no Android app yet. The catalog is CLI-based, not a graphical store.
 
 ## Build
 

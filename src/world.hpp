@@ -66,6 +66,17 @@ struct Effect {
   int burst = 0; // Particles released at once at start; 0 for a continuous stream
   Json source;   // The validated "effect" object, kept for snapshots
 };
+// A sound source (entity kind sound): a file or a synthesized clip placed in the world.
+struct Sound {
+  std::string file; // WAV, MP3, FLAC or OGG, relative to the scene
+  Json synth;       // Or a synthesizer spec (preset and/or layers)
+  float volume = 1, pitch = 1, range = 50;
+  bool loop = false, spatial = true;
+  double start = 0; // Scene seconds when it starts playing
+  std::optional<double> end;
+  Json source;     // The validated "sound" object, kept for snapshots
+  std::string key; // Clip key in World::sounds
+};
 // Scene-wide weather. wind is horizontal (y unused), in m/s.
 struct Weather {
   float rain = 0, snow = 0, fog = 0, waves = 1;
@@ -100,6 +111,7 @@ struct Entity {
   // Procedural shape seed (rocks, islands, trees...). Absent: derived from the id, so
   // rename and duplicate store it explicitly to keep the shape.
   std::optional<uint32_t> variant;
+  std::optional<Sound> sound;
   std::string parent; // Entity this one is attached to; position/rotation are then relative
   Vec local;          // Position in the parent's frame (parented entities)
   Quat localRotation; // Rotation relative to the parent
@@ -173,6 +185,7 @@ struct Grade {
 bool gradeField(const std::string &name);
 float gradeNumber(const std::string &name, const Json &value, const std::string &path);
 struct World;
+std::optional<Sound> parseSound(const Json &j, const std::string &kind, const std::string &path);
 void parseTriggers(const Json &j, World &w);
 Json triggerSnapshot(const World &w);
 Grade parseGrade(const Json &j, const std::filesystem::path &folder, const Grade *cache);
@@ -197,6 +210,7 @@ struct PhysicsSettings {
 };
 struct Model;
 struct Panorama;
+struct AudioClip;
 Json catalog();
 struct World {
   Vec camera;
@@ -216,6 +230,7 @@ struct World {
   std::shared_ptr<const Panorama> panorama;
   float skyRotation = 0, skyExposure = 0;
   Grade grade = {};
+  std::map<std::string, std::shared_ptr<const AudioClip>> sounds = {}; // By Sound::key
   std::map<std::string, Trigger> triggers = {};
   // Runs the triggers for the current tick and returns what fired.
   Json fire();
