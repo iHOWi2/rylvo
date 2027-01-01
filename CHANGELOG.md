@@ -5,6 +5,9 @@ All notable changes to Rylvo are documented here. The project follows [Semantic 
 ## 0.4.0 · unreleased
 
 ### Added
+- `rylvo mcp`: a Model Context Protocol server (stdio, standard-library Python) exposing every op as a tool with its JSON Schema, renders as images, and the scene and its schema as resources. File access is confined to the scene folder by default. See docs/mcp.md.
+- `rylvo schema` and the `schema` op: JSON Schema for scenes and for every op's input, with agent-oriented descriptions. Generated copies in docs/schema/, checked in CI.
+- Python client (`python/rylvo.py`, `pip install ./python`) with a Gymnasium-style `Env`, and `examples/agent.py`, an agent that steers a boat around a reef to a buoy.
 - Spatial queries on a CPU copy of the rendered geometry: `raycast`, `pick` (what is under a pixel), `project` (world to image), `look` (visible entities with coverage, bounding boxes and distance), `query` (entities in a radius) and `ground` (surface height). Results match GPU renders to within a few pixels.
 - In-memory `checkpoint`, `restore`, `forget` and `checkpoints` for trying alternatives and rolling back.
 - `render` can return the PNG inline as base64 (`inline`) and the visible objects of the frame (`objects`).

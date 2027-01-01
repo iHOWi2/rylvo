@@ -1,0 +1,194 @@
+{
+  "$defs": {
+    "entity": {
+      "additionalProperties": false,
+      "else": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "asset"
+              ]
+            },
+            {
+              "required": [
+                "yaw"
+              ]
+            }
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "model"
+          }
+        }
+      },
+      "properties": {
+        "asset": {
+          "description": "glTF/GLB path relative to the scene, optionally with #node. Models only.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "color": {
+          "default": [
+            1,
+            1,
+            1
+          ],
+          "description": "RGB tint.",
+          "items": {
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "kind": {
+          "description": "Built-in shape, or model for a glTF/GLB asset.",
+          "enum": [
+            "boat",
+            "box",
+            "island",
+            "pine",
+            "rock",
+            "tower",
+            "woodland",
+            "model"
+          ]
+        },
+        "position": {
+          "$ref": "#/$defs/point",
+          "description": "Base point of the entity in world units (about metres)."
+        },
+        "scale": {
+          "default": 1,
+          "maximum": 100,
+          "minimum": 0.01,
+          "type": "number"
+        },
+        "velocity": {
+          "default": [
+            0,
+            0,
+            0
+          ],
+          "description": "Units per second, applied on every step.",
+          "items": {
+            "maximum": 100,
+            "minimum": -100,
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "yaw": {
+          "default": 0,
+          "description": "Heading in degrees. Models only.",
+          "maximum": 360,
+          "minimum": -360,
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind",
+        "position"
+      ],
+      "then": {
+        "required": [
+          "asset"
+        ]
+      },
+      "type": "object"
+    },
+    "point": {
+      "items": {
+        "maximum": 10000,
+        "minimum": -10000,
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    }
+  },
+  "$id": "https://github.com/iHOWi2/rylvo/blob/main/docs/schema/scene.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A Rylvo world. +Y is up, the water surface is y = 0, yaw 0 looks toward -Z and positive yaw turns right toward +X. Time advances in ticks of 1/60 s.",
+  "properties": {
+    "camera": {
+      "$ref": "#/$defs/point",
+      "description": "Camera position. y must be at least 0.1 (above the water)."
+    },
+    "daylight": {
+      "default": 0,
+      "description": "0 is golden hour, 1 is noon.",
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "entities": {
+      "additionalProperties": {
+        "$ref": "#/$defs/entity"
+      },
+      "description": "Entities by id. At most 48 of them may be islands or woodlands.",
+      "maxProperties": 512,
+      "propertyNames": {
+        "maxLength": 64,
+        "minLength": 1
+      },
+      "type": "object"
+    },
+    "fov": {
+      "default": 54.3,
+      "description": "Vertical field of view in degrees.",
+      "maximum": 85,
+      "minimum": 20,
+      "type": "number"
+    },
+    "landscape": {
+      "default": true,
+      "description": "Draw the distant mountain landscape.",
+      "type": "boolean"
+    },
+    "seed": {
+      "default": 1,
+      "description": "Seed for procedural shapes.",
+      "maximum": 1000000,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "sun": {
+      "default": 0.18,
+      "description": "Horizontal sun position, -1 left to 1 right.",
+      "maximum": 1,
+      "minimum": -1,
+      "type": "number"
+    },
+    "tick": {
+      "default": 0,
+      "description": "Current simulation tick.",
+      "maximum": 100000000,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "yaw": {
+      "default": 0,
+      "description": "Camera heading in degrees.",
+      "maximum": 360,
+      "minimum": -360,
+      "type": "number"
+    }
+  },
+  "required": [
+    "camera",
+    "entities"
+  ],
+  "title": "Rylvo scene",
+  "type": "object"
+}

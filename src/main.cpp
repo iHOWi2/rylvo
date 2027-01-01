@@ -1,6 +1,7 @@
 #include "render.hpp"
 #include "model.hpp"
 #include "query.hpp"
+#include "schema.hpp"
 #include <cstdlib>
 #include <iostream>
 #include <memory>
@@ -27,12 +28,13 @@ const char *platform() {
   return "linux";
 #endif
 }
-int assetTool(int argc, char **argv) {
+// Runs a Python helper installed beside the executable with argv[2...].
+int pythonTool(const char *name, int argc, char **argv) {
 #ifdef _WIN32
   wchar_t path[32768];
   if (!GetModuleFileNameW(nullptr, path, 32768))
     throw std::runtime_error("cannot locate rylvo");
-  auto script = fs::path(path).parent_path() / "rylvo-assets.py";
+  auto script = fs::path(path).parent_path() / name;
   std::vector<std::wstring> args{L"python", L"\"" + script.wstring() + L"\""};
   for (int i = 2; i < argc; i++) {
     auto value = fs::path(argv[i]).wstring();
@@ -50,14 +52,14 @@ int assetTool(int argc, char **argv) {
   if (code != -1)
     return int(code);
 #else
-  auto script = fs::read_symlink("/proc/self/exe").parent_path() / "rylvo-assets.py";
+  auto script = fs::read_symlink("/proc/self/exe").parent_path() / name;
   std::vector<const char *> args{"python3", script.c_str()};
   for (int i = 2; i < argc; i++)
     args.push_back(argv[i]);
   args.push_back(nullptr);
   execvp("python3", const_cast<char **>(args.data()));
 #endif
-  throw Error("unavailable", "assets search/fetch/convert require Python 3.9+");
+  throw Error("unavailable", std::string(name) + " requires Python 3.9+");
 }
 
 // Request fields accepted by each operation, in addition to "op" and "tag".
@@ -83,7 +85,8 @@ const std::map<std::string, std::vector<std::string>> &operations() {
       {"model", {"file"}},
       {"place", {"id", "entity"}},
       {"reload", {}},
-      {"version", {}}};
+      {"version", {}},
+      {"schema", {}}};
   return ops;
 }
 Json version() {
@@ -210,6 +213,8 @@ struct Session {
     auto op = cmd.at("op").get<std::string>();
     if (op == "version")
       return version();
+    if (op == "schema")
+      return schema();
     if (op == "raycast") {
       auto direction = point(field(cmd, "direction"), "direction");
       if (!direction.x && !direction.y && !direction.z)
@@ -483,7 +488,8 @@ Json command(const std::string &op, int argc, char **argv) {
 const char *usage =
     "Rylvo " RYLVO_VERSION " - a CLI-first 3D engine for scripts and agents\n"
     "usage:\n"
-    "  rylvo --help | --version\n"
+    "  rylvo --help | --version | version | schema\n"
+    "  rylvo mcp scene.json [--root DIR]   Model Context Protocol server on stdio\n"
     "  rylvo assets list | inspect file.gltf[#node] | search [query [limit]]\n"
     "  rylvo assets fetch ID [folder [1k|2k|4k]] | convert source new.glb\n"
     "  rylvo <command> scene.json [args]\n"
@@ -512,6 +518,12 @@ int main(int argc, char **argv) try {
     throw std::runtime_error("could not restart with Android library paths");
   }
 #endif
+  // The MCP server parses its own options, including --root.
+  if (argc > 1 && std::string(argv[1]) == "mcp") {
+    if (argc < 3)
+      invalid("usage: rylvo mcp scene.json [--root DIR]");
+    return pythonTool("rylvo-mcp.py", argc, argv);
+  }
   // --root DIR may appear anywhere after the command; strip it before positional parsing.
   std::vector<char *> args(argv, argv + argc);
   for (size_t i = 2; i < args.size();)
@@ -538,6 +550,11 @@ int main(int argc, char **argv) try {
     reply({{"ok", true}, {"result", version()}});
     return 0;
   }
+  if (op == "schema") {
+    std::cout << schema().dump(2) << "\n";
+    return 0;
+  }
+
   if (op == "assets") {
     std::string sub = argc > 2 ? argv[2] : "";
     if (sub == "list" && argc == 3)
@@ -549,7 +566,7 @@ int main(int argc, char **argv) try {
         throw Error("asset_error", error.what());
       }
     else if (sub == "search" || sub == "fetch" || sub == "convert")
-      return assetTool(argc, argv);
+      return pythonTool("rylvo-assets.py", argc, argv);
     else
       invalid("usage: rylvo assets list | inspect | search | fetch | convert; see rylvo --help");
     return 0;

@@ -302,3 +302,130 @@ with tempfile.TemporaryDirectory() as tmp:
             assert {o['id'] for o in still['objects']} >= {'red', 'green'}
         proc.stdin.close()
         assert proc.wait(timeout=10) == 0
+
+    # The embedded JSON Schema agrees with the engine's own validation.
+    schema = json.loads(subprocess.run([exe, 'schema'], capture_output=True, text=True).stdout)
+    with subprocess.Popen([exe, 'serve', scene], text=True, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE) as proc:
+        accepted = request('version')['ops']
+        assert request('schema') == schema
+        proc.stdin.close()
+        proc.wait(timeout=10)
+    assert set(schema['ops']) == set(accepted), set(schema['ops']) ^ set(accepted)
+    for op, spec in schema['ops'].items():
+        assert set(spec['input']['properties']) == set(accepted[op]), op
+        assert spec['description'] and isinstance(spec['readOnly'], bool)
+
+    def valid(value, rule, defs):
+        if '$ref' in rule:
+            return valid(value, defs[rule['$ref'].split('/')[-1]], defs)
+        kind = rule.get('type')
+        types = {'object': dict, 'array': list, 'string': str, 'boolean': bool}
+        if kind == 'number' and (isinstance(value, bool) or not isinstance(value, (int, float))):
+            return False
+        if kind == 'integer' and (isinstance(value, bool) or not isinstance(value, int)):
+            return False
+        if kind in types and not isinstance(value, types[kind]):
+            return False
+        if 'enum' in rule and value not in rule['enum'] or 'const' in rule and value != rule['const']:
+            return False
+        if 'minimum' in rule and value < rule['minimum'] or 'maximum' in rule and value > rule['maximum']:
+            return False
+        if isinstance(value, str) and not rule.get('minLength', 0) <= len(value) <= rule.get('maxLength', 1e9):
+            return False
+        if isinstance(value, list):
+            if not rule.get('minItems', 0) <= len(value) <= rule.get('maxItems', 1e9):
+                return False
+            if 'items' in rule and not all(valid(v, rule['items'], defs) for v in value):
+                return False
+        if isinstance(value, dict):
+            if any(k not in value for k in rule.get('required', [])) or len(value) > rule.get('maxProperties', 1e9):
+                return False
+            if 'propertyNames' in rule and not all(valid(k, rule['propertyNames'], defs) for k in value):
+                return False
+            for key, item in value.items():
+                sub = rule.get('properties', {}).get(key, rule.get('additionalProperties', True))
+                if sub is False or (isinstance(sub, dict) and not valid(item, sub, defs)):
+                    return False
+        if 'not' in rule and valid(value, rule['not'], defs):
+            return False
+        if 'anyOf' in rule and not any(valid(value, r, defs) for r in rule['anyOf']):
+            return False
+        if 'if' in rule:
+            branch = rule.get('then' if valid(value, rule['if'], defs) else 'else')
+            if branch and not valid(value, branch, defs):
+                return False
+        return True
+
+    scene_schema = schema['scene']
+    candidates = [json.loads(p.read_text()) for p in sorted(Path(scene).parent.glob('*.json'))]
+    base = json.loads(Path(scene).read_text())
+    for entity in ({'kind': 'box', 'position': [0, 0, 0], 'scale': 500},
+                   {'kind': 'box', 'position': [0, 0, 0], 'yaw': 10},
+                   {'kind': 'model', 'position': [0, 0, 0]},
+                   {'kind': 'oak', 'position': [0, 0, 0]},
+                   {'kind': 'box', 'position': [0, 0]},
+                   {'kind': 'box', 'position': [0, 0, 0], 'velocity': [0, 0, 101]},
+                   {'kind': 'box', 'position': [0, 0, 0], 'colour': [1, 1, 1]},
+                   {'kind': 'pine', 'position': [1, 0, 2], 'color': [0.2, 0.5, 0.3], 'scale': 4}):
+        candidates.append(dict(base, entities=dict(base['entities'], probe=entity)))
+    candidates += [dict(base, seed=1.5), dict(base, landscape='yes'), dict(base, fov=90),
+                   dict(base, extra=1), {'camera': [0, 2, 0]}]
+    checked = Path(tmp) / 'candidate.json'
+    for candidate in candidates:
+        checked.write_text(json.dumps(candidate))
+        engine = subprocess.run([exe, 'inspect', str(checked)], capture_output=True, text=True)
+        engine_ok = json.loads(engine.stdout)['ok'] or json.loads(engine.stdout)['code'] in ('asset_error', 'not_found')
+        assert valid(candidate, scene_schema, scene_schema['$defs']) == engine_ok, candidate
+
+    # MCP server over stdio, speaking raw JSON-RPC.
+    with subprocess.Popen([exe, 'mcp', scene], text=True, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE) as proc:
+        def rpc(method, ident=1, **params):
+            print(json.dumps({'jsonrpc': '2.0', 'id': ident, 'method': method, 'params': params}),
+                  file=proc.stdin, flush=True)
+            return json.loads(proc.stdout.readline())
+        hello = rpc('initialize', protocolVersion='2025-06-18', capabilities={},
+                    clientInfo={'name': 'test', 'version': '1'})['result']
+        assert hello['protocolVersion'] == '2025-06-18' and hello['serverInfo']['name'] == 'rylvo'
+        print(json.dumps({'jsonrpc': '2.0', 'method': 'notifications/initialized'}),
+              file=proc.stdin, flush=True)
+        tools = {t['name']: t for t in rpc('tools/list', 2)['result']['tools']}
+        assert set(tools) == set(schema['ops']) and tools['look']['annotations']['readOnlyHint']
+        assert tools['raycast']['inputSchema'] == schema['ops']['raycast']['input']
+        looked = rpc('tools/call', 3, name='look', arguments={'width': 320, 'height': 180})['result']
+        assert not looked.get('isError') and 'objects' in looked['structuredContent']
+        failed = rpc('tools/call', 4, name='inspect', arguments={'id': 'nope'})['result']
+        assert failed['isError'] and failed['content'][0]['text'].startswith('not_found:')
+        assert rpc('tools/call', 5, name='nope', arguments={})['error']['code'] == -32602
+        assert rpc('nope/method', 6)['error']['code'] == -32601
+        assert rpc('resources/read', 7, uri='rylvo://scene')['result']['contents'][0]['text']
+        assert rpc('tools/call', 8, name='save', arguments={'file': '../x.json'})['result']['isError']
+        if '--gpu' in sys.argv:
+            shot = rpc('tools/call', 9, name='render', arguments={'width': 96, 'height': 54})['result']
+            assert [c['type'] for c in shot['content']] == ['text', 'image'], shot
+        proc.stdin.close()
+        assert proc.wait(timeout=10) == 0
+
+    # Python client and the example agent.
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'python'))
+    import rylvo
+    with rylvo.Engine(scene, exe=exe) as engine:
+        assert engine.info['protocol'] == 1 and engine.look()['objects']
+        try:
+            engine.inspect(id='nope')
+            raise AssertionError('expected RylvoError')
+        except rylvo.RylvoError as error:
+            assert error.code == 'not_found'
+        env = rylvo.Env(engine, act=lambda e, a: None, observe=lambda e: e.inspect()['tick'],
+                        reward=lambda e, tick: tick, done=lambda e, tick: tick >= 12, frames=6)
+        assert env.reset() == (0, {'tick': 0})
+        assert env.step(None)[:4] == (6, 6.0, False, False)
+        assert env.step(None)[:4] == (12, 12.0, True, False)
+        assert env.reset()[0] == 0
+    agent = subprocess.run([sys.executable, str(Path(__file__).resolve().parent.parent / 'examples' / 'agent.py')],
+                           env=dict(os.environ, RYLVO_EXE=str(Path(exe).resolve())), capture_output=True, text=True)
+    assert agent.returncode == 0 and "'reached': True" in agent.stdout, agent.stdout + agent.stderr
+    check = subprocess.run([sys.executable, str(Path(__file__).resolve().parent.parent / 'tools' / 'schema.py'), exe, '--check'],
+                           capture_output=True, text=True)
+    assert check.returncode == 0, check.stderr

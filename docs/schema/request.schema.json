@@ -1,0 +1,758 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/iHOWi2/rylvo/blob/main/docs/schema/request.schema.json",
+  "title": "Rylvo request",
+  "description": "One line of the rylvo serve protocol.",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "assets"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        }
+      },
+      "type": "object",
+      "title": "assets",
+      "description": "Built-in entity kinds and the models loaded by the scene.",
+      "required": [
+        "op"
+      ]
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "bench"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "frames": {
+          "maximum": 3600,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "height": {
+          "default": 720,
+          "description": "Image height in pixels.",
+          "maximum": 4096,
+          "minimum": 16,
+          "type": "integer"
+        },
+        "sweep": {
+          "default": false,
+          "type": "boolean"
+        },
+        "width": {
+          "default": 1280,
+          "description": "Image width in pixels.",
+          "maximum": 4096,
+          "minimum": 16,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "op",
+        "frames"
+      ],
+      "type": "object",
+      "title": "bench",
+      "description": "Render frames off screen and report GPU timings; sweep moves the camera."
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "checkpoint"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "name": {
+          "description": "Checkpoint name.",
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "name"
+      ],
+      "type": "object",
+      "title": "checkpoint",
+      "description": "Remember the whole world under a name (up to 64, for this session)."
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "checkpoints"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        }
+      },
+      "type": "object",
+      "title": "checkpoints",
+      "description": "Checkpoint names with their tick and entity count.",
+      "required": [
+        "op"
+      ]
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "forget"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "name": {
+          "description": "Checkpoint name.",
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "name"
+      ],
+      "type": "object",
+      "title": "forget",
+      "description": "Drop a checkpoint."
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "ground"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "x": {
+          "maximum": 100000,
+          "minimum": -100000,
+          "type": "number"
+        },
+        "z": {
+          "maximum": 100000,
+          "minimum": -100000,
+          "type": "number"
+        }
+      },
+      "required": [
+        "op",
+        "x",
+        "z"
+      ],
+      "type": "object",
+      "title": "ground",
+      "description": "Height of the highest surface at (x, z): y, surface (entity, terrain or water), entity id and normal. Use it to place things on islands."
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "inspect"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "id": {
+          "description": "Entity id.",
+          "type": "string"
+        }
+      },
+      "type": "object",
+      "title": "inspect",
+      "description": "The whole scene, or one entity when id is given.",
+      "required": [
+        "op"
+      ]
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "look"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "columns": {
+          "default": 128,
+          "description": "Sampling grid; higher is finer and slower.",
+          "maximum": 512,
+          "minimum": 8,
+          "type": "integer"
+        },
+        "height": {
+          "default": 720,
+          "description": "Image height in pixels.",
+          "maximum": 4096,
+          "minimum": 16,
+          "type": "integer"
+        },
+        "rows": {
+          "maximum": 512,
+          "minimum": 8,
+          "type": "integer"
+        },
+        "width": {
+          "default": 1280,
+          "description": "Image width in pixels.",
+          "maximum": 4096,
+          "minimum": 16,
+          "type": "integer"
+        }
+      },
+      "type": "object",
+      "title": "look",
+      "description": "What the camera sees: visible entities with share of the image, pixel bounding box [x0, y0, x1, y1] and distance, largest first, plus sky, water and terrain shares. Works without a GPU.",
+      "required": [
+        "op"
+      ]
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "model"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "file": {
+          "description": "Path relative to the scene, optionally with #node.",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "file"
+      ],
+      "type": "object",
+      "title": "model",
+      "description": "Inspect a glTF/GLB file: bounds, node names, triangles and materials."
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "patch"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "data": {
+          "description": "Merge patch for the scene.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "op",
+        "data"
+      ],
+      "type": "object",
+      "title": "patch",
+      "description": "Apply a JSON Merge Patch (RFC 7396) to the scene: objects merge, null deletes. Example: {\"entities\":{\"boat\":{\"velocity\":[2,0,0]},\"old\":null}}. The whole patch is validated first and rejected atomically."
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "pick"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "height": {
+          "default": 720,
+          "description": "Image height in pixels.",
+          "maximum": 4096,
+          "minimum": 16,
+          "type": "integer"
+        },
+        "width": {
+          "default": 1280,
+          "description": "Image width in pixels.",
+          "maximum": 4096,
+          "minimum": 16,
+          "type": "integer"
+        },
+        "x": {
+          "minimum": 0,
+          "type": "number"
+        },
+        "y": {
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "op",
+        "x",
+        "y"
+      ],
+      "type": "object",
+      "title": "pick",
+      "description": "What is under an image pixel, counted from the top-left corner."
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "place"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "entity": {
+          "additionalProperties": false,
+          "else": {
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "asset"
+                  ]
+                },
+                {
+                  "required": [
+                    "yaw"
+                  ]
+                }
+              ]
+            }
+          },
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "model"
+              }
+            }
+          },
+          "properties": {
+            "asset": {
+              "description": "glTF/GLB path relative to the scene, optionally with #node. Models only.",
+              "minLength": 1,
+              "type": "string"
+            },
+            "color": {
+              "default": [
+                1,
+                1,
+                1
+              ],
+              "description": "RGB tint.",
+              "items": {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "kind": {
+              "description": "Built-in shape, or model for a glTF/GLB asset.",
+              "enum": [
+                "boat",
+                "box",
+                "island",
+                "pine",
+                "rock",
+                "tower",
+                "woodland",
+                "model"
+              ]
+            },
+            "position": {
+              "description": "Base point of the entity in world units (about metres).",
+              "items": {
+                "maximum": 10000,
+                "minimum": -10000,
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "scale": {
+              "default": 1,
+              "maximum": 100,
+              "minimum": 0.01,
+              "type": "number"
+            },
+            "velocity": {
+              "default": [
+                0,
+                0,
+                0
+              ],
+              "description": "Units per second, applied on every step.",
+              "items": {
+                "maximum": 100,
+                "minimum": -100,
+                "type": "number"
+              },
+              "maxItems": 3,
+              "minItems": 3,
+              "type": "array"
+            },
+            "yaw": {
+              "default": 0,
+              "description": "Heading in degrees. Models only.",
+              "maximum": 360,
+              "minimum": -360,
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "position"
+          ],
+          "then": {
+            "required": [
+              "asset"
+            ]
+          },
+          "type": "object"
+        },
+        "id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "id",
+        "entity"
+      ],
+      "type": "object",
+      "title": "place",
+      "description": "Add or replace one entity."
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "project"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "height": {
+          "default": 720,
+          "description": "Image height in pixels.",
+          "maximum": 4096,
+          "minimum": 16,
+          "type": "integer"
+        },
+        "points": {
+          "items": {
+            "items": {
+              "maximum": 100000,
+              "minimum": -100000,
+              "type": "number"
+            },
+            "maxItems": 3,
+            "minItems": 3,
+            "type": "array"
+          },
+          "maxItems": 4096,
+          "type": "array"
+        },
+        "width": {
+          "default": 1280,
+          "description": "Image width in pixels.",
+          "maximum": 4096,
+          "minimum": 16,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "op",
+        "points"
+      ],
+      "type": "object",
+      "title": "project",
+      "description": "Image position [u, v, depth] of world points, or null for points behind the camera."
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "query"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "center": {
+          "items": {
+            "maximum": 100000,
+            "minimum": -100000,
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "kind": {
+          "type": "string"
+        },
+        "limit": {
+          "default": 512,
+          "maximum": 512,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "radius": {
+          "maximum": 100000,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "op",
+        "center",
+        "radius"
+      ],
+      "type": "object",
+      "title": "query",
+      "description": "Entities whose position lies within a radius, nearest first, with world bounds."
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "raycast"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "direction": {
+          "description": "Any non-zero length.",
+          "items": {
+            "maximum": 100000,
+            "minimum": -100000,
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "ignore": {
+          "description": "Entity ids to pass through.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "origin": {
+          "items": {
+            "maximum": 100000,
+            "minimum": -100000,
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "range": {
+          "default": 10000,
+          "maximum": 100000,
+          "minimum": 0,
+          "type": "number"
+        },
+        "water": {
+          "default": true,
+          "description": "Stop at the water surface.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "op",
+        "origin",
+        "direction"
+      ],
+      "type": "object",
+      "title": "raycast",
+      "description": "First surface hit by a ray: entity id (null for terrain and water), surface, point, normal and distance, or null."
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "reload"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        }
+      },
+      "type": "object",
+      "title": "reload",
+      "description": "Reread all model files from disk.",
+      "required": [
+        "op"
+      ]
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "render"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "file": {
+          "description": "Path relative to the working directory, confined by --root.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "height": {
+          "default": 720,
+          "description": "Image height in pixels.",
+          "maximum": 4096,
+          "minimum": 16,
+          "type": "integer"
+        },
+        "inline": {
+          "default": false,
+          "type": "boolean"
+        },
+        "objects": {
+          "default": false,
+          "type": "boolean"
+        },
+        "width": {
+          "default": 1280,
+          "description": "Image width in pixels.",
+          "maximum": 4096,
+          "minimum": 16,
+          "type": "integer"
+        }
+      },
+      "type": "object",
+      "title": "render",
+      "description": "Render a PNG with the GPU. With inline the PNG is returned as base64 and file is optional; with objects the visible entities of the frame are listed as in look.",
+      "required": [
+        "op"
+      ]
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "restore"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "name": {
+          "description": "Checkpoint name.",
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "name"
+      ],
+      "type": "object",
+      "title": "restore",
+      "description": "Return the world to a checkpoint."
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "save"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "file": {
+          "description": "Path relative to the working directory, confined by --root.",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "file"
+      ],
+      "type": "object",
+      "title": "save",
+      "description": "Write the scene as JSON (atomically)."
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "schema"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        }
+      },
+      "type": "object",
+      "title": "schema",
+      "description": "This document: JSON Schema for scenes and for the input of every op.",
+      "required": [
+        "op"
+      ]
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "step"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "frames": {
+          "maximum": 36000,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "op",
+        "frames"
+      ],
+      "type": "object",
+      "title": "step",
+      "description": "Advance the simulation by a number of 1/60 s ticks. Fails without changes if an entity would leave the world."
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "version"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        }
+      },
+      "type": "object",
+      "title": "version",
+      "description": "Engine and protocol versions, platform, every op with its accepted fields, entity kinds and limits.",
+      "required": [
+        "op"
+      ]
+    }
+  ]
+}

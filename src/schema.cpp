@@ -1,0 +1,127 @@
+#include "schema.hpp"
+
+namespace rylvo {
+namespace {
+// JSON Schema (draft 2020-12) for scenes and for the input of every protocol op.
+// Descriptions double as MCP tool documentation, so they are written for agents.
+const char *source = R"json({
+  "scene": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://github.com/iHOWi2/rylvo/blob/main/docs/schema/scene.schema.json",
+    "title": "Rylvo scene",
+    "description": "A Rylvo world. +Y is up, the water surface is y = 0, yaw 0 looks toward -Z and positive yaw turns right toward +X. Time advances in ticks of 1/60 s.",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["camera", "entities"],
+    "properties": {
+      "camera": {"$ref": "#/$defs/point", "description": "Camera position. y must be at least 0.1 (above the water)."},
+      "yaw": {"type": "number", "minimum": -360, "maximum": 360, "default": 0, "description": "Camera heading in degrees."},
+      "sun": {"type": "number", "minimum": -1, "maximum": 1, "default": 0.18, "description": "Horizontal sun position, -1 left to 1 right."},
+      "daylight": {"type": "number", "minimum": 0, "maximum": 1, "default": 0, "description": "0 is golden hour, 1 is noon."},
+      "fov": {"type": "number", "minimum": 20, "maximum": 85, "default": 54.3, "description": "Vertical field of view in degrees."},
+      "seed": {"type": "integer", "minimum": 0, "maximum": 1000000, "default": 1, "description": "Seed for procedural shapes."},
+      "tick": {"type": "integer", "minimum": 0, "maximum": 100000000, "default": 0, "description": "Current simulation tick."},
+      "landscape": {"type": "boolean", "default": true, "description": "Draw the distant mountain landscape."},
+      "entities": {
+        "type": "object",
+        "maxProperties": 512,
+        "propertyNames": {"minLength": 1, "maxLength": 64},
+        "additionalProperties": {"$ref": "#/$defs/entity"},
+        "description": "Entities by id. At most 48 of them may be islands or woodlands."
+      }
+    },
+    "$defs": {
+      "point": {"type": "array", "items": {"type": "number", "minimum": -10000, "maximum": 10000}, "minItems": 3, "maxItems": 3},
+      "entity": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "position"],
+        "properties": {
+          "kind": {"enum": ["boat", "box", "island", "pine", "rock", "tower", "woodland", "model"], "description": "Built-in shape, or model for a glTF/GLB asset."},
+          "position": {"$ref": "#/$defs/point", "description": "Base point of the entity in world units (about metres)."},
+          "velocity": {"type": "array", "items": {"type": "number", "minimum": -100, "maximum": 100}, "minItems": 3, "maxItems": 3, "default": [0, 0, 0], "description": "Units per second, applied on every step."},
+          "color": {"type": "array", "items": {"type": "number", "minimum": 0, "maximum": 1}, "minItems": 3, "maxItems": 3, "default": [1, 1, 1], "description": "RGB tint."},
+          "scale": {"type": "number", "minimum": 0.01, "maximum": 100, "default": 1},
+          "asset": {"type": "string", "minLength": 1, "description": "glTF/GLB path relative to the scene, optionally with #node. Models only."},
+          "yaw": {"type": "number", "minimum": -360, "maximum": 360, "default": 0, "description": "Heading in degrees. Models only."}
+        },
+        "if": {"properties": {"kind": {"const": "model"}}},
+        "then": {"required": ["asset"]},
+        "else": {"not": {"anyOf": [{"required": ["asset"]}, {"required": ["yaw"]}]}}
+      }
+    }
+  },
+  "defs": {
+    "vector": {"type": "array", "items": {"type": "number", "minimum": -100000, "maximum": 100000}, "minItems": 3, "maxItems": 3},
+    "width": {"type": "integer", "minimum": 16, "maximum": 4096, "default": 1280, "description": "Image width in pixels."},
+    "height": {"type": "integer", "minimum": 16, "maximum": 4096, "default": 720, "description": "Image height in pixels."},
+    "name": {"type": "string", "minLength": 1, "maxLength": 64, "description": "Checkpoint name."},
+    "file": {"type": "string", "minLength": 1, "description": "Path relative to the working directory, confined by --root."}
+  },
+  "ops": {
+    "version": {"readOnly": true, "description": "Engine and protocol versions, platform, every op with its accepted fields, entity kinds and limits.", "input": {}},
+    "schema": {"readOnly": true, "description": "This document: JSON Schema for scenes and for the input of every op.", "input": {}},
+    "inspect": {"readOnly": true, "description": "The whole scene, or one entity when id is given.", "input": {"properties": {"id": {"type": "string", "description": "Entity id."}}}},
+    "patch": {"readOnly": false, "description": "Apply a JSON Merge Patch (RFC 7396) to the scene: objects merge, null deletes. Example: {\"entities\":{\"boat\":{\"velocity\":[2,0,0]},\"old\":null}}. The whole patch is validated first and rejected atomically.", "input": {"required": ["data"], "properties": {"data": {"type": "object", "description": "Merge patch for the scene."}}}},
+    "place": {"readOnly": false, "description": "Add or replace one entity.", "input": {"required": ["id", "entity"], "properties": {"id": {"type": "string", "minLength": 1, "maxLength": 64}, "entity": {"$ref": "#/$defs/entity"}}}},
+    "step": {"readOnly": false, "description": "Advance the simulation by a number of 1/60 s ticks. Fails without changes if an entity would leave the world.", "input": {"required": ["frames"], "properties": {"frames": {"type": "integer", "minimum": 0, "maximum": 36000}}}},
+    "save": {"readOnly": false, "description": "Write the scene as JSON (atomically).", "input": {"required": ["file"], "properties": {"file": {"$ref": "#/defs/file"}}}},
+    "reload": {"readOnly": false, "description": "Reread all model files from disk.", "input": {}},
+    "render": {"readOnly": false, "description": "Render a PNG with the GPU. With inline the PNG is returned as base64 and file is optional; with objects the visible entities of the frame are listed as in look.", "input": {"properties": {"file": {"$ref": "#/defs/file"}, "width": {"$ref": "#/defs/width"}, "height": {"$ref": "#/defs/height"}, "inline": {"type": "boolean", "default": false}, "objects": {"type": "boolean", "default": false}}}},
+    "bench": {"readOnly": true, "description": "Render frames off screen and report GPU timings; sweep moves the camera.", "input": {"required": ["frames"], "properties": {"frames": {"type": "integer", "minimum": 1, "maximum": 3600}, "width": {"$ref": "#/defs/width"}, "height": {"$ref": "#/defs/height"}, "sweep": {"type": "boolean", "default": false}}}},
+    "assets": {"readOnly": true, "description": "Built-in entity kinds and the models loaded by the scene.", "input": {}},
+    "model": {"readOnly": true, "description": "Inspect a glTF/GLB file: bounds, node names, triangles and materials.", "input": {"required": ["file"], "properties": {"file": {"type": "string", "minLength": 1, "description": "Path relative to the scene, optionally with #node."}}}},
+    "raycast": {"readOnly": true, "description": "First surface hit by a ray: entity id (null for terrain and water), surface, point, normal and distance, or null.", "input": {"required": ["origin", "direction"], "properties": {"origin": {"$ref": "#/defs/vector"}, "direction": {"$ref": "#/defs/vector", "description": "Any non-zero length."}, "range": {"type": "number", "minimum": 0, "maximum": 100000, "default": 10000}, "water": {"type": "boolean", "default": true, "description": "Stop at the water surface."}, "ignore": {"type": "array", "items": {"type": "string"}, "description": "Entity ids to pass through."}}}},
+    "pick": {"readOnly": true, "description": "What is under an image pixel, counted from the top-left corner.", "input": {"required": ["x", "y"], "properties": {"x": {"type": "number", "minimum": 0}, "y": {"type": "number", "minimum": 0}, "width": {"$ref": "#/defs/width"}, "height": {"$ref": "#/defs/height"}}}},
+    "project": {"readOnly": true, "description": "Image position [u, v, depth] of world points, or null for points behind the camera.", "input": {"required": ["points"], "properties": {"points": {"type": "array", "maxItems": 4096, "items": {"$ref": "#/defs/vector"}}, "width": {"$ref": "#/defs/width"}, "height": {"$ref": "#/defs/height"}}}},
+    "look": {"readOnly": true, "description": "What the camera sees: visible entities with share of the image, pixel bounding box [x0, y0, x1, y1] and distance, largest first, plus sky, water and terrain shares. Works without a GPU.", "input": {"properties": {"width": {"$ref": "#/defs/width"}, "height": {"$ref": "#/defs/height"}, "columns": {"type": "integer", "minimum": 8, "maximum": 512, "default": 128, "description": "Sampling grid; higher is finer and slower."}, "rows": {"type": "integer", "minimum": 8, "maximum": 512}}}},
+    "query": {"readOnly": true, "description": "Entities whose position lies within a radius, nearest first, with world bounds.", "input": {"required": ["center", "radius"], "properties": {"center": {"$ref": "#/defs/vector"}, "radius": {"type": "number", "minimum": 0, "maximum": 100000}, "kind": {"type": "string"}, "limit": {"type": "integer", "minimum": 1, "maximum": 512, "default": 512}}}},
+    "ground": {"readOnly": true, "description": "Height of the highest surface at (x, z): y, surface (entity, terrain or water), entity id and normal. Use it to place things on islands.", "input": {"required": ["x", "z"], "properties": {"x": {"type": "number", "minimum": -100000, "maximum": 100000}, "z": {"type": "number", "minimum": -100000, "maximum": 100000}}}},
+    "checkpoint": {"readOnly": false, "description": "Remember the whole world under a name (up to 64, for this session).", "input": {"required": ["name"], "properties": {"name": {"$ref": "#/defs/name"}}}},
+    "restore": {"readOnly": false, "description": "Return the world to a checkpoint.", "input": {"required": ["name"], "properties": {"name": {"$ref": "#/defs/name"}}}},
+    "forget": {"readOnly": false, "description": "Drop a checkpoint.", "input": {"required": ["name"], "properties": {"name": {"$ref": "#/defs/name"}}}},
+    "checkpoints": {"readOnly": true, "description": "Checkpoint names with their tick and entity count.", "input": {}}
+  }
+})json";
+
+// Replaces local references with their targets so tool schemas are self-contained.
+void inline_refs(Json &node, const Json &document) {
+  if (node.is_object()) {
+    if (auto ref = node.find("$ref"); ref != node.end() && ref->is_string()) {
+      auto pointer = ref->get<std::string>();
+      Json target = pointer.starts_with("#/$defs/") ? document["scene"]["$defs"][pointer.substr(8)]
+                                                    : document["defs"][pointer.substr(7)];
+      node.erase("$ref");
+      inline_refs(target, document);
+      for (auto &[key, value] : target.items())
+        if (!node.contains(key))
+          node[key] = value;
+      return;
+    }
+    for (auto &[key, value] : node.items())
+      inline_refs(value, document);
+  } else if (node.is_array())
+    for (auto &value : node)
+      inline_refs(value, document);
+}
+} // namespace
+
+const Json &schema() {
+  static const Json document = [] {
+    auto raw = Json::parse(source);
+    Json result = {{"scene", raw["scene"]}, {"ops", Json::object()}};
+    for (auto &[op, spec] : raw["ops"].items()) {
+      Json input = {{"type", "object"},
+                    {"additionalProperties", false},
+                    {"properties", spec["input"].value("properties", Json::object())}};
+      if (spec["input"].contains("required"))
+        input["required"] = spec["input"]["required"];
+      inline_refs(input, raw);
+      result["ops"][op] = {
+          {"description", spec["description"]}, {"readOnly", spec["readOnly"]}, {"input", input}};
+    }
+    return result;
+  }();
+  return document;
+}
+} // namespace rylvo

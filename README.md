@@ -4,11 +4,11 @@
 
 ![Jetty, rendered on Android with Rylvo](assets/jetty.svg)
 
-**[Быстрый старт на русском](docs/ru.md)** · [Agent protocol](docs/protocol.md) · [Builds](https://github.com/iHOWi2/rylvo/actions)
+**[Быстрый старт на русском](docs/ru.md)** · [Agent protocol](docs/protocol.md) · [MCP server](docs/mcp.md) · [Builds](https://github.com/iHOWi2/rylvo/actions)
 
 Run a scene from the shell, change it with JSON, step time at 60 Hz and capture a PNG. `serve` keeps the scene and renderer alive across requests. No model, editor or network service is required at runtime.
 
-Explore [Tarn](examples/tarn.json), a daylight alpine lake, [Cove](examples/cove.json), a sunrise scene with a moving sailboat, or [Jetty](examples/jetty.json), with imported CC0 models. Rylvo 0.3 adds a Poly Haven asset catalog, static glTF/GLB loading and Blender-assisted conversion. The renderer combines textured terrain, atmospheric haze, local shadows, animated water and half-resolution planar reflections. It uses up to 4× MSAA with alpha-to-coverage for foliage, shared model resources and GPU instancing.
+Explore [Tarn](examples/tarn.json), a daylight alpine lake, [Cove](examples/cove.json), a sunrise scene with a moving sailboat, or [Jetty](examples/jetty.json), with imported CC0 models. Rylvo 0.4 lets agents see the world without a GPU (`look`, `raycast`, `pick`, `ground`), roll back with checkpoints, and connect through an MCP server or a Python client. Rylvo 0.3 added a Poly Haven asset catalog, static glTF/GLB loading and Blender-assisted conversion. The renderer combines textured terrain, atmospheric haze, local shadows, animated water and half-resolution planar reflections. It uses up to 4× MSAA with alpha-to-coverage for foliage, shared model resources and GPU instancing.
 
 ![Cove, rendered on Android with Rylvo](assets/cove.svg)
 
