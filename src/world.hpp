@@ -1,13 +1,21 @@
 #pragma once
 #include <cmath>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <map>
 #include <nlohmann/json.hpp>
+#include <stdexcept>
 #include <string>
 
 namespace rylvo {
 using Json = nlohmann::json;
+// An error with a stable machine-readable code, reported as "code" in replies.
+struct Error : std::runtime_error {
+  std::string code;
+  Error(std::string code, const std::string &message)
+      : std::runtime_error(message), code(std::move(code)) {}
+};
 struct Vec {
   float x{}, y{}, z{};
   Vec operator+(Vec b) const { return {x + b.x, y + b.y, z + b.z}; }
@@ -37,7 +45,13 @@ struct World {
   Json snapshot(const std::filesystem::path &output = {}) const;
   void step(int frames);
 };
-int integer(const Json &value, int lo, int hi);
+int integer(const Json &value, int lo, int hi, const std::string &path = "value");
 Json load(const std::string &path);
 void save(const std::string &path, const Json &j);
+// Writes through a temporary sibling file and renames it over path, so readers
+// never observe a partially written file. write returns false on failure.
+void replaceFile(const std::filesystem::path &path,
+                 const std::function<bool(const std::filesystem::path &)> &write);
+// Drops the "[json.exception.kind.N] " prefix from nlohmann/json messages.
+std::string plain(const char *message);
 } // namespace rylvo

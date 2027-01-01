@@ -1,8 +1,8 @@
 #include "world.hpp"
 #include "model.hpp"
 #include <algorithm>
+#include <cstdio>
 #include <fstream>
-#include <stdexcept>
 
 namespace rylvo {
 namespace fs = std::filesystem;
@@ -15,96 +15,165 @@ Json catalog() {
           {"island", "rocky island"},
           {"woodland", "forested island"}};
 }
+std::string plain(const char *message) {
+  std::string text(message);
+  if (text.starts_with("[json.exception."))
+    if (auto end = text.find("] "); end != std::string::npos)
+      return text.substr(end + 2);
+  return text;
+}
 namespace {
-float number(const Json &v, float lo, float hi) {
+std::string show(double v) {
+  char text[32];
+  std::snprintf(text, sizeof(text), "%g", v);
+  return text;
+}
+std::string join(const std::string &path, std::string_view key) {
+  return path.empty() ? std::string(key) : path + "." + std::string(key);
+}
+[[noreturn]] void bad(const std::string &path, const std::string &what) {
+  throw Error("invalid_field", path + ": " + what);
+}
+const Json &need(const Json &obj, const char *key, const std::string &path) {
+  auto it = obj.find(key);
+  if (it == obj.end())
+    bad(join(path, key), "required");
+  return *it;
+}
+const Json *optional(const Json &obj, const char *key) {
+  auto it = obj.find(key);
+  return it == obj.end() ? nullptr : &*it;
+}
+float number(const Json &v, float lo, float hi, const std::string &path) {
   if (!v.is_number() || !(v.get<double>() >= lo && v.get<double>() <= hi))
-    throw std::invalid_argument("expected number in [" + std::to_string(lo) + ", " +
-                                std::to_string(hi) + "]");
+    bad(path, "expected number in [" + show(lo) + ", " + show(hi) + "]");
   return v.get<float>();
 }
-
-Vec vec(const Json &v, float lo, float hi) {
+float number(const Json &obj, const char *key, float fallback, float lo, float hi,
+             const std::string &path) {
+  auto v = optional(obj, key);
+  return v ? number(*v, lo, hi, join(path, key)) : fallback;
+}
+Vec vec(const Json &v, float lo, float hi, const std::string &path) {
   if (!v.is_array() || v.size() != 3)
-    throw std::invalid_argument("expected [x,y,z]");
-  return {number(v[0], lo, hi), number(v[1], lo, hi), number(v[2], lo, hi)};
+    bad(path, "expected [x, y, z]");
+  return {number(v[0], lo, hi, path + "[0]"), number(v[1], lo, hi, path + "[1]"),
+          number(v[2], lo, hi, path + "[2]")};
 }
-
-void fields(const Json &obj, std::initializer_list<std::string_view> allowed) {
+Vec vec(const Json &obj, const char *key, Vec fallback, float lo, float hi,
+        const std::string &path) {
+  auto v = optional(obj, key);
+  return v ? vec(*v, lo, hi, join(path, key)) : fallback;
+}
+void fields(const Json &obj, std::initializer_list<std::string_view> allowed,
+            const std::string &path) {
   if (!obj.is_object())
-    throw std::invalid_argument("expected object");
+    bad(path.empty() ? "scene" : path, "expected object");
   for (const auto &[key, value] : obj.items())
-    if (std::find(allowed.begin(), allowed.end(), key) == allowed.end())
-      throw std::invalid_argument("unknown field: " + key);
+    if (std::find(allowed.begin(), allowed.end(), key) == allowed.end()) {
+      std::string list;
+      for (auto name : allowed)
+        list += (list.empty() ? "" : ", ") + std::string(name);
+      bad(join(path, key), "unknown field; expected one of " + list);
+    }
+}
+std::string kinds() {
+  std::string list;
+  static const auto builtins = catalog();
+  for (const auto &[kind, description] : builtins.items())
+    list += kind + ", ";
+  return list + "model";
 }
 
-Entity entity(const Json &j) {
-  auto kind = j.at("kind").get<std::string>();
+Entity entity(const Json &j, const std::string &path) {
+  if (!j.is_object())
+    bad(path, "expected object");
+  const auto &k = need(j, "kind", path);
+  if (!k.is_string())
+    bad(join(path, "kind"), "expected string");
+  auto kind = k.get<std::string>();
   std::string asset;
   if (kind == "model") {
-    fields(j, {"kind", "position", "velocity", "scale", "color", "asset", "yaw"});
-    asset = j.at("asset").get<std::string>();
-    if (asset.empty() || asset.find('\0') != std::string::npos)
-      throw std::invalid_argument("invalid asset path");
+    fields(j, {"kind", "position", "velocity", "scale", "color", "asset", "yaw"}, path);
+    const auto &a = need(j, "asset", path);
+    if (!a.is_string() || a.get_ref<const std::string &>().empty() ||
+        a.get_ref<const std::string &>().find('\0') != std::string::npos)
+      bad(join(path, "asset"), "expected glTF/GLB path");
+    asset = a.get<std::string>();
   } else {
-    fields(j, {"kind", "position", "velocity", "scale", "color"});
     static const auto builtins = catalog();
     if (!builtins.contains(kind))
-      throw std::invalid_argument("unknown kind: " + kind);
+      bad(join(path, "kind"), "unknown kind '" + kind + "'; expected one of " + kinds());
+    fields(j, {"kind", "position", "velocity", "scale", "color"}, path);
   }
   return {kind,
-          vec(j.at("position"), -10000, 10000),
-          vec(j.value("velocity", Json{0, 0, 0}), -100, 100),
-          vec(j.value("color", Json{1, 1, 1}), 0, 1),
-          number(j.value("scale", Json(1)), 0.01f, 100),
+          vec(need(j, "position", path), -10000, 10000, join(path, "position")),
+          vec(j, "velocity", {}, -100, 100, path),
+          vec(j, "color", {1, 1, 1}, 0, 1, path),
+          number(j, "scale", 1, 0.01f, 100, path),
           asset,
-          number(j.value("yaw", Json(0)), -360, 360)};
+          number(j, "yaw", 0, -360, 360, path)};
 }
 } // namespace
 
-int integer(const Json &v, int lo, int hi) {
+int integer(const Json &v, int lo, int hi, const std::string &path) {
   if (!v.is_number_integer() || v.get<double>() < lo || v.get<double>() > hi)
-    throw std::invalid_argument("expected integer in [" + std::to_string(lo) + ", " +
-                                std::to_string(hi) + "]");
+    bad(path, "expected integer in [" + std::to_string(lo) + ", " + std::to_string(hi) + "]");
   return v.get<int>();
 }
 
 World World::parse(const Json &j, const fs::path &folder, const World *cache) {
-  fields(j, {"camera", "yaw", "sun", "daylight", "fov", "seed", "tick", "landscape", "entities"});
-  World w{vec(j.at("camera"), -10000, 10000),
-          number(j.value("yaw", Json(0)), -360, 360),
-          number(j.value("sun", Json(0.18)), -1, 1),
-          number(j.value("daylight", Json(0)), 0, 1),
-          number(j.value("fov", Json(54.3)), 20, 85),
-          integer(j.value("seed", Json(1)), 0, 1000000),
-          integer(j.value("tick", Json(0)), 0, 100000000),
-          j.value("landscape", true),
+  fields(j, {"camera", "yaw", "sun", "daylight", "fov", "seed", "tick", "landscape", "entities"},
+         "");
+  auto landscape = optional(j, "landscape");
+  if (landscape && !landscape->is_boolean())
+    bad("landscape", "expected true or false");
+  auto seed = optional(j, "seed"), tick = optional(j, "tick");
+  World w{vec(need(j, "camera", ""), -10000, 10000, "camera"),
+          number(j, "yaw", 0, -360, 360, ""),
+          number(j, "sun", 0.18f, -1, 1, ""),
+          number(j, "daylight", 0, 0, 1, ""),
+          number(j, "fov", 54.3f, 20, 85, ""),
+          seed ? integer(*seed, 0, 1000000, "seed") : 1,
+          tick ? integer(*tick, 0, 100000000, "tick") : 0,
+          landscape ? landscape->get<bool>() : true,
           {},
           folder,
           {}};
   if (w.camera.y < 0.1f)
-    throw std::invalid_argument("camera must be above water");
-  const auto &items = j.at("entities");
-  if (!items.is_object() || items.size() > 512)
-    throw std::invalid_argument("expected up to 512 named entities");
+    bad("camera[1]", "must be at least 0.1 (the camera must stay above the water)");
+  const std::string root;
+  const auto &items = need(j, "entities", root);
+  if (!items.is_object())
+    bad("entities", "expected object of named entities");
+  if (items.size() > 512)
+    throw Error("limit", "entities: at most 512 entities");
   int islands = 0;
   size_t bytes = 0;
   for (const auto &[name, object] : items.items()) {
+    auto path = "entities." + name;
     if (name.empty() || name.size() > 64)
-      throw std::invalid_argument("invalid entity id");
-    w.entities.emplace(name, entity(object));
+      bad(path, "entity id must be 1-64 bytes");
+    w.entities.emplace(name, entity(object, path));
     const auto &e = w.entities.at(name);
     const auto &kind = e.kind;
     if (kind == "model" && !w.models.contains(e.asset)) {
-      auto model = cache && cache->models.contains(e.asset)
-                       ? cache->models.at(e.asset)
-                       : std::make_shared<Model>(folder / e.asset);
+      std::shared_ptr<const Model> model;
+      if (cache && cache->models.contains(e.asset))
+        model = cache->models.at(e.asset);
+      else
+        try {
+          model = std::make_shared<Model>(folder / e.asset);
+        } catch (const std::exception &error) {
+          throw Error("asset_error", path + ".asset: " + error.what());
+        }
       bytes += model->bytes();
       if (bytes > 256u << 20)
-        throw std::invalid_argument("scene models exceed 256 MiB");
+        throw Error("limit", path + ".asset: scene models exceed 256 MiB");
       w.models.emplace(e.asset, std::move(model));
     }
     if ((kind == "island" || kind == "woodland") && ++islands > 48)
-      throw std::invalid_argument("maximum 48 islands and woodlands");
+      throw Error("limit", path + ": at most 48 islands and woodlands");
   }
   return w;
 }
@@ -134,7 +203,7 @@ Json World::snapshot(const fs::path &output) const {
 
 void World::step(int frames) {
   if (frames < 0 || frames > 36000 || tick > 100000000 - frames)
-    throw std::invalid_argument("tick limit exceeded");
+    throw Error("limit", "tick limit exceeded (at most 100000000)");
   std::vector<std::pair<Entity *, Vec>> next;
   for (auto &[id, e] : entities) {
     if (!e.velocity.x && !e.velocity.y && !e.velocity.z)
@@ -144,7 +213,8 @@ void World::step(int frames) {
     for (int n = 0; n < frames; ++n)
       p = p + delta;
     if (std::max({std::abs(p.x), std::abs(p.y), std::abs(p.z)}) > 10000)
-      throw std::invalid_argument("outside world: " + id);
+      throw Error("out_of_bounds", "entity '" + id + "' would leave the world (|x|, |y|, |z| <= " +
+                                       "10000); the step was not applied");
     next.emplace_back(&e, p);
   }
   for (auto &[entity, position] : next)
@@ -153,16 +223,36 @@ void World::step(int frames) {
 }
 
 Json load(const std::string &path) {
-  std::ifstream in(path);
+  std::ifstream in(path, std::ios::binary);
   if (!in)
-    throw std::runtime_error("cannot read " + path);
-  return Json::parse(in);
+    throw Error("io_error", "cannot read " + path);
+  try {
+    return Json::parse(in);
+  } catch (const Json::parse_error &e) {
+    throw Error("parse_error", path + ": " + plain(e.what()));
+  }
+}
+void replaceFile(const fs::path &path, const std::function<bool(const fs::path &)> &write) {
+  auto temporary = path;
+  temporary += ".rylvo-tmp";
+  std::error_code ignored;
+  if (!write(temporary)) {
+    fs::remove(temporary, ignored);
+    throw Error("io_error", "cannot write " + path.string());
+  }
+  std::error_code error;
+  fs::rename(temporary, path, error);
+  if (error) {
+    fs::remove(temporary, ignored);
+    throw Error("io_error", "cannot replace " + path.string() + ": " + error.message());
+  }
 }
 void save(const std::string &path, const Json &j) {
-  std::ofstream out(path);
-  out << j.dump(2) << '\n';
-  out.close();
-  if (!out)
-    throw std::runtime_error("cannot write " + path);
+  replaceFile(path, [&](const fs::path &file) {
+    std::ofstream out(file, std::ios::binary);
+    out << j.dump(2) << '\n';
+    out.close();
+    return bool(out);
+  });
 }
 } // namespace rylvo

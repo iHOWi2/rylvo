@@ -14,6 +14,18 @@
 namespace rylvo {
 namespace {
 namespace fs = std::filesystem;
+constexpr int protocolVersion = 1;
+const char *platform() {
+#if defined(__ANDROID__)
+  return "android";
+#elif defined(_WIN32)
+  return "windows";
+#elif defined(__APPLE__)
+  return "macos";
+#else
+  return "linux";
+#endif
+}
 int assetTool(int argc, char **argv) {
 #ifdef _WIN32
   wchar_t path[32768];
@@ -44,19 +56,100 @@ int assetTool(int argc, char **argv) {
   args.push_back(nullptr);
   execvp("python3", const_cast<char **>(args.data()));
 #endif
-  throw std::runtime_error("assets search/fetch/convert require Python 3.9+");
+  throw Error("unavailable", "assets search/fetch/convert require Python 3.9+");
 }
+
+// Request fields accepted by each operation, in addition to "op" and "tag".
+const std::map<std::string, std::vector<std::string>> &operations() {
+  static const std::map<std::string, std::vector<std::string>> ops = {
+      {"inspect", {"id"}},
+      {"patch", {"data"}},
+      {"step", {"frames"}},
+      {"save", {"file"}},
+      {"render", {"file", "width", "height"}},
+      {"bench", {"frames", "width", "height", "sweep"}},
+      {"assets", {}},
+      {"model", {"file"}},
+      {"place", {"id", "entity"}},
+      {"reload", {}},
+      {"version", {}}};
+  return ops;
+}
+Json version() {
+  auto ops = Json::object();
+  for (const auto &[op, fields] : operations())
+    ops[op] = fields;
+  auto kinds = Json::array();
+  static const auto builtins = catalog();
+  for (const auto &[kind, description] : builtins.items())
+    kinds.push_back(kind);
+  kinds.push_back("model");
+  return {{"engine", "rylvo"},
+          {"version", RYLVO_VERSION},
+          {"protocol", protocolVersion},
+          {"platform", platform()},
+          {"ops", ops},
+          {"kinds", kinds},
+          {"limits",
+           {{"entities", 512},
+            {"islands", 48},
+            {"step_frames", 36000},
+            {"bench_frames", 3600},
+            {"max_dimension", 4096},
+            {"max_pixels", 8388608},
+            {"world_extent", 10000},
+            {"tick_rate", 60}}}};
+}
+[[noreturn]] void invalid(const std::string &message) { throw Error("invalid_request", message); }
+const Json &field(const Json &cmd, const char *key) {
+  auto it = cmd.find(key);
+  if (it == cmd.end())
+    invalid(std::string(key) + ": required");
+  return *it;
+}
+std::string text(const Json &cmd, const char *key) {
+  const auto &value = field(cmd, key);
+  if (!value.is_string() || value.get_ref<const std::string &>().empty())
+    invalid(std::string(key) + ": expected non-empty string");
+  return value.get<std::string>();
+}
+void validate(const Json &cmd) {
+  if (!cmd.is_object())
+    invalid("expected a JSON object such as {\"op\":\"inspect\"}");
+  auto op = cmd.find("op");
+  if (op == cmd.end() || !op->is_string())
+    invalid("op: required string");
+  auto known = operations().find(op->get<std::string>());
+  if (known == operations().end()) {
+    std::string list;
+    for (const auto &[name, fields] : operations())
+      list += (list.empty() ? "" : ", ") + name;
+    throw Error("unknown_op",
+                "unknown op '" + op->get<std::string>() + "'; expected one of " + list);
+  }
+  for (const auto &[key, value] : cmd.items())
+    if (key != "op" && key != "tag" &&
+        std::find(known->second.begin(), known->second.end(), key) == known->second.end())
+      invalid(key + ": unknown field for op '" + known->first + "'");
+}
+
 struct Session {
   World world;
   std::unique_ptr<Renderer> renderer;
 
   Json run(const Json &cmd) {
+    validate(cmd);
     auto op = cmd.at("op").get<std::string>();
+    if (op == "version")
+      return version();
     if (op == "inspect") {
       auto state = world.snapshot();
-      if (cmd.contains("id"))
-        return state.at("entities").at(cmd.at("id").get<std::string>());
-      return state;
+      if (!cmd.contains("id"))
+        return state;
+      auto id = text(cmd, "id");
+      if (!state["entities"].contains(id))
+        throw Error("not_found", "unknown entity: " + id);
+      return state["entities"][id];
     }
     if (op == "assets") {
       auto models = Json::object();
@@ -64,57 +157,103 @@ struct Session {
         models[name] = model->info();
       return {{"builtin", catalog()}, {"models", models}};
     }
-    if (op == "model")
-      return Model(world.folder / cmd.at("file").get<std::string>()).info();
+    if (op == "model") {
+      try {
+        return Model(world.folder / text(cmd, "file")).info();
+      } catch (const Error &) {
+        throw;
+      } catch (const std::exception &error) {
+        throw Error("asset_error", error.what());
+      }
+    }
     if (op == "place" || op == "reload") {
       auto next = world.snapshot();
-      if (op == "place")
-        next["entities"][cmd.at("id").get<std::string>()] = cmd.at("entity");
+      if (op == "place") {
+        auto id = text(cmd, "id");
+        next["entities"][id] = field(cmd, "entity");
+      }
       world = World::parse(next, world.folder, op == "place" ? &world : nullptr);
       if (renderer)
         renderer->invalidate();
     } else if (op == "patch") {
       auto next = world.snapshot();
-      const auto &patch = cmd.at("data");
+      const auto &patch = field(cmd, "data");
+      if (!patch.is_object())
+        invalid("data: expected object (JSON Merge Patch)");
       next.merge_patch(patch);
       world = World::parse(next, world.folder, &world);
       if (renderer && (patch.contains("entities") || patch.contains("seed") ||
                        patch.contains("landscape") || patch.contains("tick")))
         renderer->invalidate();
     } else if (op == "step") {
-      world.step(integer(cmd.at("frames"), 0, 36000));
+      world.step(integer(field(cmd, "frames"), 0, 36000, "frames"));
     } else if (op == "save") {
-      auto file = cmd.at("file").get<std::string>();
+      auto file = text(cmd, "file");
       save(file, world.snapshot(file));
     } else if (op == "render" || op == "bench") {
-      int w = integer(cmd.value("width", Json(1280)), 16, 4096);
-      int h = integer(cmd.value("height", Json(720)), 16, 4096);
+      int w = integer(cmd.value("width", Json(1280)), 16, 4096, "width");
+      int h = integer(cmd.value("height", Json(720)), 16, 4096, "height");
       if (w * h > 8388608)
-        throw std::invalid_argument("frame exceeds 8 Mi pixels");
-      int frames = op == "bench" ? integer(cmd.at("frames"), 1, 3600) : 1;
-      bool sweep = op == "bench" && cmd.value("sweep", false);
-      auto file = op == "render" ? cmd.at("file").get<std::string>() : "";
-      if (op == "render" && file.empty())
-        throw std::invalid_argument("expected output path");
-      if (!renderer)
-        renderer = std::make_unique<Renderer>();
+        throw Error("limit", "frame exceeds 8388608 pixels");
+      int frames = op == "bench" ? integer(field(cmd, "frames"), 1, 3600, "frames") : 1;
+      bool sweep = false;
+      if (auto it = cmd.find("sweep"); it != cmd.end()) {
+        if (!it->is_boolean())
+          invalid("sweep: expected true or false");
+        sweep = it->get<bool>();
+      }
+      auto file = op == "render" ? text(cmd, "file") : "";
+      if (!renderer) {
+        try {
+          renderer = std::make_unique<Renderer>();
+        } catch (const std::exception &error) {
+          throw Error("gpu_unavailable", error.what());
+        }
+      }
       return renderer->capture(world, w, h, file, frames, sweep);
-    } else
-      throw std::invalid_argument("unknown op: " + op);
+    }
     return {{"tick", world.tick}, {"entities", world.entities.size()}};
   }
 };
 void reply(const Json &data) {
   std::cout << data.dump(-1, ' ', false, Json::error_handler_t::replace) << std::endl;
 }
+Json failure(const std::exception &e) {
+  std::string code = "error";
+  if (auto error = dynamic_cast<const Error *>(&e))
+    code = error->code;
+  else if (dynamic_cast<const Json::parse_error *>(&e))
+    code = "parse_error";
+  else if (dynamic_cast<const Json::exception *>(&e) ||
+           dynamic_cast<const std::invalid_argument *>(&e))
+    code = "invalid_request";
+  return {{"ok", false}, {"error", plain(e.what())}, {"code", code}};
+}
 void serve(Session &session) {
   std::string line;
   while (std::getline(std::cin, line)) {
+    if (line.find_first_not_of(" \t\r") == std::string::npos)
+      continue;
+    Json tag;
+    Json response;
     try {
-      reply({{"ok", true}, {"result", session.run(Json::parse(line))}});
+      auto cmd = Json::parse(line);
+      if (cmd.is_object() && cmd.contains("tag"))
+        tag = cmd["tag"];
+      response = {{"ok", true}, {"result", session.run(cmd)}};
     } catch (const std::exception &e) {
-      reply({{"ok", false}, {"error", e.what()}});
+      response = failure(e);
     }
+    if (!tag.is_null())
+      response["tag"] = tag;
+    reply(response);
+  }
+}
+Json number(const char *arg) {
+  try {
+    return Json::parse(arg);
+  } catch (const Json::parse_error &) {
+    invalid(std::string("expected a number, got '") + arg + "'");
   }
 }
 Json command(const std::string &op, int argc, char **argv) {
@@ -123,13 +262,12 @@ Json command(const std::string &op, int argc, char **argv) {
     std::string source = argv[4];
     cmd["id"] = argv[3];
     auto &entity = cmd["entity"];
-    entity["position"] =
-        Json::array({Json::parse(argv[5]), Json::parse(argv[6]), Json::parse(argv[7])});
-    entity["scale"] = Json::parse(argv[8]);
-    auto yaw = Json::parse(argv[9]);
+    entity["position"] = Json::array({number(argv[5]), number(argv[6]), number(argv[7])});
+    entity["scale"] = number(argv[8]);
+    auto yaw = number(argv[9]);
     if (catalog().contains(source)) {
       if (yaw != 0)
-        throw std::invalid_argument("yaw is only available for models");
+        invalid("yaw is only available for models");
       entity["kind"] = source;
     } else {
       entity["kind"] = "model";
@@ -147,20 +285,39 @@ Json command(const std::string &op, int argc, char **argv) {
   else if (op == "patch" && argc == 5)
     cmd["data"] = load(argv[3]);
   else if (op == "step" && argc == 5)
-    cmd["frames"] = Json::parse(argv[3]);
+    cmd["frames"] = number(argv[3]);
   else if ((op == "bench" || op == "render") && (argc == 4 || argc == 6)) {
     if (op == "bench")
-      cmd["frames"] = Json::parse(argv[3]);
+      cmd["frames"] = number(argv[3]);
     else
       cmd["file"] = argv[3];
     if (argc == 6) {
-      cmd["width"] = Json::parse(argv[4]);
-      cmd["height"] = Json::parse(argv[5]);
+      cmd["width"] = number(argv[4]);
+      cmd["height"] = number(argv[5]);
     }
   } else
-    throw std::invalid_argument("invalid arguments; see rylvo --help");
+    invalid("invalid arguments for '" + op + "'; see rylvo --help");
   return cmd;
 }
+const char *usage =
+    "Rylvo " RYLVO_VERSION " - a CLI-first 3D engine for scripts and agents\n"
+    "usage:\n"
+    "  rylvo --help | --version\n"
+    "  rylvo assets list | inspect file.gltf[#node] | search [query [limit]]\n"
+    "  rylvo assets fetch ID [folder [1k|2k|4k]] | convert source new.glb\n"
+    "  rylvo <command> scene.json [args]\n"
+    "    inspect [id]\n"
+    "    patch edits.json out.json\n"
+    "    step ticks out.json\n"
+    "    place id kind-or-file x y z scale yaw out.json\n"
+    "    render out.png [width height]\n"
+    "    bench frames [width height]\n"
+    "    serve                  JSON lines on stdin, one reply per request\n"
+#ifndef __ANDROID__
+    "    play                   live viewport (WASD, arrows, Esc)\n"
+#endif
+    "Replies are JSON: {\"ok\":true,\"result\":...} or {\"ok\":false,\"error\":...,\"code\":...}.\n"
+    "Protocol: https://github.com/iHOWi2/rylvo/blob/main/docs/protocol.md\n";
 } // namespace
 } // namespace rylvo
 int main(int argc, char **argv) try {
@@ -173,52 +330,60 @@ int main(int argc, char **argv) try {
     throw std::runtime_error("could not restart with Android library paths");
   }
 #endif
-  if (argc < 2 || std::string(argv[1]) == "--help") {
-    std::cout << "Rylvo " RYLVO_VERSION
-                 "\nrylvo assets list | inspect file.gltf | search [query [limit]]\n"
-                 "  rylvo assets fetch ID [folder [1k|2k|4k]] | convert source new.glb\n"
-                 "rylvo <command> scene.json [args]\n"
-                 "  place id kind-or-file x y z scale yaw out.json\n"
-                 "  inspect [id]\n  patch edits.json out.json\n  step ticks out.json\n"
-                 "  render out.png [width height]\n  bench frames [width height]\n  serve\n"
-#ifndef __ANDROID__
-                 "  play\n"
-#endif
-        ;
+  std::string op = argc > 1 ? argv[1] : "";
+  if (argc < 2 || op == "--help" || op == "-h" || op == "help") {
+    std::cout << usage;
     return 0;
   }
-  if (argc < 3)
-    throw std::invalid_argument("missing scene path");
-  std::string op = argv[1];
+  if (op == "--version" || op == "-V") {
+    std::cout << "rylvo " RYLVO_VERSION "\n";
+    return 0;
+  }
+  if (op == "version") {
+    reply({{"ok", true}, {"result", version()}});
+    return 0;
+  }
   if (op == "assets") {
-    std::string sub = argv[2];
+    std::string sub = argc > 2 ? argv[2] : "";
     if (sub == "list" && argc == 3)
       reply({{"ok", true}, {"result", catalog()}});
     else if (sub == "inspect" && argc == 4)
-      reply({{"ok", true}, {"result", Model(fs::absolute(argv[3])).info()}});
+      try {
+        reply({{"ok", true}, {"result", Model(fs::absolute(argv[3])).info()}});
+      } catch (const std::exception &error) {
+        throw Error("asset_error", error.what());
+      }
     else if (sub == "search" || sub == "fetch" || sub == "convert")
       return assetTool(argc, argv);
     else
-      throw std::invalid_argument("invalid assets arguments; see rylvo --help");
+      invalid("usage: rylvo assets list | inspect | search | fetch | convert; see rylvo --help");
     return 0;
   }
+  static const std::vector<std::string> commands = {"inspect", "patch", "step",  "place",
+                                                    "render",  "bench", "serve", "play"};
+  if (std::find(commands.begin(), commands.end(), op) == commands.end())
+    throw Error("unknown_op", "unknown command '" + op + "'; see rylvo --help");
+  if (argc < 3)
+    invalid("missing scene path; usage: rylvo " + op + " scene.json ...");
   Session session{World::parse(load(argv[2]), fs::absolute(argv[2]).parent_path()), {}};
   if (op == "serve" && argc == 3) {
     serve(session);
     return 0;
   }
-#ifndef __ANDROID__
   if (op == "play" && argc == 3) {
+#ifdef __ANDROID__
+    throw Error("unavailable", "play needs a desktop; use render or serve on Termux");
+#else
     Renderer(true).play(session.world);
     return 0;
-  }
 #endif
+  }
   auto result = session.run(command(op, argc, argv));
   if (op == "step" || op == "patch" || op == "place")
     save(argv[argc - 1], session.world.snapshot(argv[argc - 1]));
   reply({{"ok", true}, {"result", result}});
   return 0;
 } catch (const std::exception &e) {
-  rylvo::reply({{"ok", false}, {"error", e.what()}});
+  rylvo::reply(rylvo::failure(e));
   return 1;
 }

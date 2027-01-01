@@ -1,0 +1,35 @@
+# Changelog
+
+All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
+
+## 0.3.1 · unreleased
+
+### Added
+- `rylvo --version`, `-h`, and the `version` op / `rylvo version` command. It reports the engine and protocol versions, platform, every op with its accepted fields, entity kinds and limits, so agents can discover capabilities at runtime.
+- Every failure reply has a stable machine-readable `code`: `invalid_request`, `invalid_field`, `unknown_op`, `parse_error`, `not_found`, `limit`, `out_of_bounds`, `io_error`, `asset_error`, `gpu_unavailable`, `unavailable`.
+- Optional request `tag` (any JSON value), echoed in the reply to correlate requests.
+- A missing Poly Haven package now tells you which `rylvo assets fetch` command downloads it.
+- CI checks formatting with clang-format and runs the test suite under AddressSanitizer and UndefinedBehaviorSanitizer.
+
+### Changed
+- Validation errors name the field that failed, such as `entities.boat.scale: expected number in [0.01, 100]` and `entities.boat.velocty: unknown field; expected one of ...`. Internal JSON library prefixes are gone from messages.
+- Requests with unknown fields for their op are rejected, so typos fail instead of being silently ignored.
+- Blank lines in `serve` are ignored instead of producing an error reply.
+- Unknown one-shot commands fail before the scene is loaded.
+
+### Fixed
+- `save`, `render` and the one-shot `patch`/`step`/`place` outputs are written to a temporary file and renamed into place, so an interrupted write never leaves a truncated scene or PNG.
+- `rylvo assets` without a subcommand reported "missing scene path".
+- Non-numeric one-shot arguments reported a raw JSON parser error.
+
+## 0.3.0
+
+Static glTF/GLB models, Poly Haven catalog, Blender conversion and the instanced Jetty demo.
+
+## 0.2.1
+
+Vertical culling of main and reflected views, reduced foliage overdraw and camera-sweep benchmarks.
+
+## 0.2.0
+
+Alpine forests, textured shores and water with cached lighting and up to 4x MSAA.

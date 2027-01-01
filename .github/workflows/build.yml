@@ -2,7 +2,15 @@ name: Build and test
 on: [push, pull_request]
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
+  format:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: clang-format-18 --dry-run --Werror src/*.cpp src/*.hpp
   desktop:
     strategy:
       fail-fast: false
@@ -22,3 +30,23 @@ jobs:
         run: xvfb-run -a python tests/cli.py build/rylvo examples/cove.json --gpu
       - if: runner.os == 'Windows'
         run: python tests/cli.py build/Release/rylvo.exe examples/cove.json
+  sanitizers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y xorg-dev xvfb xauth libgl1-mesa-dri
+      - run: >-
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+          -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer"
+          -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined"
+          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+      - run: cmake --build build --parallel 4
+      - name: Test without a GPU
+        run: python3 tests/cli.py build/rylvo examples/cove.json
+        env:
+          ASAN_OPTIONS: detect_leaks=1
+      - name: Test with Mesa llvmpipe
+        run: xvfb-run -a python3 tests/cli.py build/rylvo examples/cove.json --gpu
+        env:
+          # Mesa's driver allocations are reported as leaks; memory errors still fail.
+          ASAN_OPTIONS: detect_leaks=0
