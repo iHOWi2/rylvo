@@ -83,8 +83,9 @@ const std::map<std::string, std::vector<std::string>> &operations() {
       {"render", {"file", "width", "height", "inline", "objects"}},
       {"record",
        {"file", "width", "height", "fps", "seconds", "frames", "codec", "quality", "bit_depth",
-        "supersample", "audio"}},
+        "supersample", "audio", "input"}},
       {"listen", {"file", "id", "seconds", "spectrogram", "save"}},
+      {"input", {"actions", "frames", "look", "sequence", "hold"}},
       {"raycast", {"origin", "direction", "range", "water", "ignore"}},
       {"pick", {"x", "y", "width", "height"}},
       {"project", {"points", "width", "height"}},
@@ -347,6 +348,98 @@ struct Session {
     }
     return *renderer;
   }
+  // Held inputs for a stretch of ticks: actions (-1..1 or true/false) and look deltas.
+  struct InputSegment {
+    std::map<std::string, float> actions;
+    int frames = 1;
+    float yaw = 0, pitch = 0;
+  };
+  std::vector<InputSegment> inputSequence(const Json &cmd, const std::string &path) const {
+    if (!world.controls.active())
+      invalid(path + ": the scene has no controls; add a controls object (see docs/controls.md)");
+    Json list = cmd.contains("sequence")
+                    ? cmd["sequence"]
+                    : Json::array({Json{{"actions", cmd.value("actions", Json::object())},
+                                        {"frames", cmd.value("frames", Json(1))},
+                                        {"look", cmd.value("look", Json())}}});
+    if (!list.is_array() || list.empty() || list.size() > 1024)
+      invalid(path + ": expected 1 to 1024 steps of {actions, frames, look}");
+    std::vector<InputSegment> out;
+    long long total = 0;
+    for (size_t i = 0; i < list.size(); i++) {
+      auto where = path + "[" + std::to_string(i) + "]";
+      const auto &step = list[i];
+      if (!step.is_object())
+        invalid(where + ": expected {actions, frames, look}");
+      InputSegment seg;
+      seg.frames =
+          step.contains("frames") ? integer(step["frames"], 0, 36000, where + ".frames") : 1;
+      total += seg.frames;
+      const Json actions = step.value("actions", Json::object());
+      if (!actions.is_object())
+        invalid(where + ".actions: expected an object of action values");
+      for (const auto &[action, value] : actions.items()) {
+        if (!world.controls.bindings.contains(action) && action != "move_x" && action != "move_y" &&
+            action != "look_x" && action != "look_y")
+          invalid(where + ".actions." + action +
+                  ": not an action of the controls (bind it in "
+                  "controls.bindings)");
+        if (value.is_boolean())
+          seg.actions[action] = value.get<bool>() ? 1.f : 0.f;
+        else if (value.is_number() && std::abs(value.get<double>()) <= 1)
+          seg.actions[action] = value.get<float>();
+        else
+          invalid(where + ".actions." + action + ": expected true/false or a number from -1 to 1");
+      }
+      if (auto look = step.find("look"); look != step.end() && !look->is_null()) {
+        if (!look->is_object())
+          invalid(where + ".look: expected {yaw, pitch} in degrees");
+        for (const auto &[key, value] : look->items()) {
+          if ((key != "yaw" && key != "pitch") || !value.is_number() ||
+              std::abs(value.get<double>()) > 360)
+            invalid(where + ".look." + key + ": expected yaw or pitch in degrees (-360 to 360)");
+          (key == "yaw" ? seg.yaw : seg.pitch) = value.get<float>();
+        }
+      }
+      out.push_back(seg);
+    }
+    if (total > 36000)
+      throw Error("limit", path + ": at most 36000 ticks of input at once");
+    return out;
+  }
+  Json input(const Json &cmd) {
+    auto sequence = inputSequence(cmd, "sequence");
+    auto contacts = Json::array(), fired = Json::array();
+    size_t contactsTotal = 0, firedTotal = 0;
+    for (const auto &seg : sequence) {
+      world.controls.held = seg.actions;
+      world.controls.lookYaw += seg.yaw;
+      world.controls.lookPitch += seg.pitch;
+      auto events = advance(physics, world, seg.frames);
+      contactsTotal += events.value("contacts_total", size_t(0));
+      for (auto &c : events.value("contacts", Json::array()))
+        if (contacts.size() < 256)
+          contacts.push_back(c);
+      firedTotal += events.value("triggers_total", size_t(0));
+      for (auto &e : events.value("triggers", Json::array()))
+        if (fired.size() < 256)
+          fired.push_back(e);
+    }
+    if (!(cmd.contains("hold") && flag(cmd, "hold")))
+      world.controls.held.clear();
+    Json result = {
+        {"tick", world.tick},          {"camera", world.camera},      {"yaw", world.yaw},
+        {"pitch", world.pitch},        {"held", world.controls.held}, {"triggers", fired},
+        {"triggers_total", firedTotal}};
+    if (world.dynamic())
+      result.update({{"contacts", contacts}, {"contacts_total", contactsTotal}});
+    if (auto it = world.entities.find(world.controls.player); it != world.entities.end())
+      result["player"] = {{"id", it->first},
+                          {"position", it->second.position},
+                          {"velocity", it->second.velocity},
+                          {"heading", world.controls.heading}};
+    return result;
+  }
   // What a sound or the scene sounds like, in words and numbers (and a spectrogram).
   Json listen(const Json &cmd) {
     bool picture = cmd.contains("spectrogram") && flag(cmd, "spectrogram");
@@ -478,6 +571,9 @@ struct Session {
     if (world.tick > 100000000 - ticks)
       throw Error("limit", "tick limit exceeded (at most 100000000)");
     bool withAudio = cmd.contains("audio") ? flag(cmd, "audio") : true;
+    std::vector<InputSegment> script;
+    if (cmd.contains("input"))
+      script = inputSequence(Json{{"sequence", cmd["input"]}}, "input");
     std::vector<AudioFrame> audioFrames;
     std::unique_ptr<Encoder> encoder;
     std::unique_ptr<Staging> staging;
@@ -495,6 +591,19 @@ struct Session {
     size_t firedTotal = 0;
     auto advance = [&] {
       previous = world;
+      if (!script.empty()) { // Scripted input: what is held during this tick of the take
+        long long at = 0;
+        world.controls.held.clear();
+        for (const auto &seg : script) {
+          if (done >= at && done < at + seg.frames) {
+            world.controls.held = seg.actions;
+            if (done == at)
+              world.controls.lookYaw += seg.yaw, world.controls.lookPitch += seg.pitch;
+            break;
+          }
+          at += seg.frames;
+        }
+      }
       auto events = Session::advance(physics, world, 1);
       contactsTotal += events.value("contacts_total", size_t(0));
       for (auto &c : events.value("contacts", Json::array()))
@@ -544,6 +653,8 @@ struct Session {
     }
     while (done < ticks)
       advance();
+    if (!script.empty())
+      world.controls.held.clear();
     // Sound: the frames' sources heard from the camera, mixed after the pictures.
     Json audio = false;
     struct Scratch {
@@ -612,7 +723,7 @@ struct Session {
   // With triggers, time moves one tick at a time so zones are checked every tick; actions
   // change the world between ticks and the physics engine is rebuilt after them.
   static Json advance(Physics &engine, World &w, int frames) {
-    if (w.triggers.empty()) {
+    if (w.triggers.empty() && !w.controls.active()) {
       if (w.dynamic())
         return engine.step(w, frames);
       w.step(frames);
@@ -623,6 +734,7 @@ struct Session {
     auto contacts = Json::array(), fired = Json::array();
     size_t contactsTotal = 0, firedTotal = 0;
     for (int n = 0; n < frames; n++) {
+      w.controlTick(); // Held inputs drive this tick
       if (w.dynamic()) {
         auto events = engine.step(w, 1);
         contactsTotal += events["contacts_total"].get<size_t>();
@@ -663,8 +775,9 @@ struct Session {
   };
   std::vector<Entry> undone, redone;
   static bool mutating(const std::string &op) {
-    static const std::set<std::string> ops = {"patch",  "place", "step",   "reload",    "restore",
-                                              "record", "batch", "remove", "duplicate", "rename"};
+    static const std::set<std::string> ops = {"patch",     "place",  "step",  "reload",
+                                              "restore",   "record", "batch", "remove",
+                                              "duplicate", "rename", "input"};
     return ops.contains(op);
   }
   static std::string label(const Json &cmd) {
@@ -1029,6 +1142,8 @@ struct Session {
     }
     if (op == "listen")
       return listen(cmd);
+    if (op == "input")
+      return input(cmd);
     if (op == "model") {
       try {
         return Model(confine(world.folder / text(cmd, "file"))).info();

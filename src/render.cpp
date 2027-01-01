@@ -696,17 +696,65 @@ void Renderer::play(World &world, const std::function<void(World &, int)> &advan
   auto *window = context.window;
   auto down = [&](int k) { return glfwGetKey(window, k) == GLFW_PRESS; };
   double prev = glfwGetTime(), left = 0;
+  // With controls, the scene's bindings read the keyboard, mouse and first gamepad; the mouse
+  // is captured for looking. Without, arrows turn and WASD moves a free camera.
+  bool controlled = world.controls.active();
+  bool looking =
+      controlled && world.controls.scheme != "none" && world.controls.scheme != "top_down";
+  if (looking) {
+    glfwSetInputMode(window, GLFW_CURSOR, GLFW_CURSOR_DISABLED);
+    if (glfwRawMouseMotionSupported())
+      glfwSetInputMode(window, GLFW_RAW_MOUSE_MOTION, GLFW_TRUE);
+  }
+  double mouseX = 0, mouseY = 0;
+  glfwGetCursorPos(window, &mouseX, &mouseY);
   while (!glfwWindowShouldClose(window) && !down(GLFW_KEY_ESCAPE)) {
     glfwPollEvents();
     double now = glfwGetTime();
     float dt = float(std::min(.1, now - prev));
     prev = now;
-    world.yaw =
-        std::remainder(world.yaw + dt * 55 * (down(GLFW_KEY_RIGHT) - down(GLFW_KEY_LEFT)), 360.f);
-    float a = world.yaw * .017453293f;
-    Vec forward{std::sin(a), 0, -std::cos(a)}, right{std::cos(a), 0, std::sin(a)};
-    world.camera = world.camera + forward * (dt * 7 * (down(GLFW_KEY_W) - down(GLFW_KEY_S))) +
-                   right * (dt * 7 * (down(GLFW_KEY_D) - down(GLFW_KEY_A)));
+    if (controlled) {
+      double x, y;
+      glfwGetCursorPos(window, &x, &y);
+      float dx = float(x - mouseX), dy = float(y - mouseY);
+      mouseX = x, mouseY = y;
+      GLFWgamepadstate pad{};
+      bool hasPad =
+          glfwJoystickIsGamepad(GLFW_JOYSTICK_1) && glfwGetGamepadState(GLFW_JOYSTICK_1, &pad);
+      auto &c = world.controls;
+      c.held.clear();
+      for (const auto &[action, list] : c.bindings) {
+        float value = 0;
+        for (const auto &b : list) {
+          float v = 0;
+          if (b.device == 0)
+            v = glfwGetKey(window, b.code) == GLFW_PRESS;
+          else if (b.device == 1)
+            v = glfwGetMouseButton(window, b.code) == GLFW_PRESS;
+          else if (b.device == 2) { // Mouse motion looks in degrees (0.12 per pixel)
+            float d = (b.code == 0 ? dx : -dy) * .12f * b.sign;
+            if (action == "look_x")
+              c.lookYaw += d;
+            else if (action == "look_y")
+              c.lookPitch += d;
+            continue;
+          } else if (hasPad && b.device == 3)
+            v = pad.buttons[b.code] == GLFW_PRESS;
+          else if (hasPad && b.device == 4)
+            v = b.code >= 4 ? (pad.axes[b.code] + 1) / 2 : pad.axes[b.code]; // Triggers 0..1
+          value += v * b.sign;
+        }
+        if (value != 0)
+          c.held[action] = std::clamp(value, -1.f, 1.f);
+      }
+    } else {
+      world.yaw =
+          std::remainder(world.yaw + dt * 55 * (down(GLFW_KEY_RIGHT) - down(GLFW_KEY_LEFT)), 360.f);
+      float a = world.yaw * .017453293f;
+      Vec forward{std::sin(a), 0, -std::cos(a)}, right{std::cos(a), 0, std::sin(a)};
+      world.camera = world.camera + forward * (dt * 7 * (down(GLFW_KEY_W) - down(GLFW_KEY_S))) +
+                     right * (dt * 7 * (down(GLFW_KEY_D) - down(GLFW_KEY_A)));
+    }
     left += dt * 60;
     if (left >= 1) {
       advance(world, int(left));

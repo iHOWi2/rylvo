@@ -298,7 +298,7 @@ Entity entity(const Json &j, const std::string &path) {
   if (kind == "model") {
     fields(j,
            {"kind", "position", "velocity", "scale", "color", "asset", "yaw", "rotation",
-            "angular_velocity", "body", "clips", "tags", "meta", "material", "parent"},
+            "angular_velocity", "body", "clips", "tags", "meta", "material", "parent", "character"},
            path);
     const auto &a = need(j, "asset", path);
     if (!a.is_string() || a.get_ref<const std::string &>().empty() ||
@@ -311,7 +311,7 @@ Entity entity(const Json &j, const std::string &path) {
       bad(join(path, "kind"), "unknown kind '" + kind + "'; expected one of " + kinds());
     fields(j,
            {"kind", "position", "velocity", "scale", "color", "rotation", "angular_velocity",
-            "body", "tags", "meta", "effect", "variant", "parent", "sound"},
+            "body", "tags", "meta", "effect", "variant", "parent", "sound", "character"},
            path);
   }
   auto rotation = optional(j, "rotation");
@@ -326,6 +326,7 @@ Entity entity(const Json &j, const std::string &path) {
            vec(j, "angular_velocity", {}, -100, 100, path),
            body(j, path),
            false,
+           {},
            {},
            {},
            {},
@@ -373,6 +374,14 @@ Entity entity(const Json &j, const std::string &path) {
   }
   e.effect = effect(j, kind, path);
   e.sound = parseSound(j, kind, path);
+  e.character = parseCharacter(j, path);
+  if (e.character) {
+    if (j.contains("body"))
+      bad(join(path, "character"), "a character is already a body; remove its body field");
+    if (kind == "effect" || kind == "sound")
+      bad(join(path, "character"), "effects and sounds cannot be characters");
+    e.body = Body{e.character->mass, 0, 0, 0}; // Simulated as an upright capsule
+  }
   if (e.sound && e.body)
     bad(join(path, "body"), "sounds are not solid and cannot have a body");
   if (e.effect && e.body)
@@ -675,6 +684,8 @@ void World::animate(double t) {
       pitch = std::clamp(std::atan2(d.y, flat) * 57.29578f, -89.f, 89.f);
     }
   }
+  if (controls.active())
+    placeCamera(); // The control scheme owns the camera
 }
 
 int integer(const Json &v, int lo, int hi, const std::string &path) {
@@ -684,10 +695,9 @@ int integer(const Json &v, int lo, int hi, const std::string &path) {
 }
 
 World World::parse(const Json &j, const fs::path &folder, const World *cache) {
-  fields(j,
-         {"camera", "yaw", "pitch", "roll", "sun", "daylight", "fov", "seed", "tick", "landscape",
-          "physics", "weather", "sky", "grade", "triggers", "look_at", "follow", "animation",
-          "entities"},
+  fields(j, {"camera",   "yaw",      "pitch",     "roll",    "sun",       "daylight", "fov",
+             "seed",     "tick",     "landscape", "physics", "weather",   "sky",      "grade",
+             "triggers", "controls", "look_at",   "follow",  "animation", "entities"},
          "");
   auto landscape = optional(j, "landscape");
   if (landscape && !landscape->is_boolean())
@@ -831,6 +841,8 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
   }
   if (auto triggers = optional(j, "triggers"))
     parseTriggers(*triggers, w);
+  if (auto controls = optional(j, "controls"))
+    w.controls = parseControls(*controls, w);
   if (auto grade = optional(j, "grade"))
     w.grade = parseGrade(*grade, folder, cache ? &cache->grade : nullptr);
   if (auto sky = optional(j, "sky")) {
@@ -921,6 +933,11 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
     }
     w.grade.animated = true;
   }
+  if (w.controls.scheme != "none" &&
+      (!w.animation.followId.empty() || !w.animation.lookId.empty() || w.animation.lookPoint ||
+       !w.animation.camera.empty()))
+    bad("controls.scheme", "the control scheme moves the camera; remove follow, look_at and camera "
+                           "keys, or use scheme none");
   w.animate(w.tick / 60.0);
   return w;
 }
@@ -943,11 +960,14 @@ Json World::snapshot(const fs::path &output) const {
         b["mass"] = e.body->mass;
       if (e.body->density)
         b["density"] = e.body->density;
-      objects[id]["body"] = b;
+      if (!e.character)
+        objects[id]["body"] = b;
       objects[id]["angular_velocity"] = e.spin;
     }
     if (e.effect)
       objects[id]["effect"] = e.effect->source;
+    if (e.character)
+      objects[id]["character"] = e.character->source;
     if (e.sound) {
       objects[id]["sound"] = e.sound->source;
       if (!e.sound->file.empty() && !output.empty())
@@ -994,6 +1014,8 @@ Json World::snapshot(const fs::path &output) const {
     scene[key] = value;
   if (!triggers.empty())
     scene["triggers"] = triggerSnapshot(*this);
+  if (controls.active())
+    scene["controls"] = controlsSnapshot(controls);
   if (!grade.source.is_null()) {
     scene["grade"] = grade.source;
     if (grade.source.contains("lut") && !output.empty())

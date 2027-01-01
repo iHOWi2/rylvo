@@ -15,7 +15,7 @@ description: Make Rylvo scenes react - attach entities to parents (flags on boat
   "actions": [{"effect": {"id": "fireworks"}}, {"meta": {"id": "board", "set": {"score": "$n"}}}]}}}}
 ```
 - `zone`: box `{center, size}` or sphere `{center, radius}`; inside = the entity's base point.
-- `on`: enter | exit | inside (every tick); `once`; `cooldown` seconds.
+- `on`: enter | exit | inside (every tick); `once`; `cooldown` seconds. `action`: fire on a control press (skill rylvo-controls).
 - Actions: impulse, velocity, color, tag, meta, remove, spawn, effect (restart now), clip (play now), patch (anything in the scene).
 - `$entity`, `$trigger`, `$n` are replaced in action strings (`"spawn": {"id": "coin_$n", ...}`).
 - `step`/`record` replies list fired triggers with ticks; failed actions appear in `errors`.

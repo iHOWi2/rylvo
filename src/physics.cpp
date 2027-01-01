@@ -9,6 +9,10 @@
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Body/BodyFilter.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/CylinderShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
@@ -123,6 +127,19 @@ struct Physics::Impl {
 
   // Collision shape in the entity's own frame: origin at its base point, unrotated.
   RefConst<Shape> shape(const World &world, const std::string &id, const Entity &e, bool dynamic) {
+    if (e.character) { // An upright capsule standing on the entity position
+      char key[64];
+      std::snprintf(key, sizeof(key), "character|%a|%a", e.character->height, e.character->radius);
+      if (auto found = shapes.find(key); found != shapes.end())
+        return found->second;
+      float r = e.character->radius, h = e.character->height;
+      auto made = RotatedTranslatedShapeSettings(Vec3(0, h / 2, 0), JPH::Quat::sIdentity(),
+                                                 new CapsuleShape(std::max(h / 2 - r, .01f), r))
+                      .Create()
+                      .Get();
+      shapes[key] = made;
+      return made;
+    }
     char scale[32];
     std::snprintf(scale, sizeof(scale), "%a", e.scale);
     bool unique = e.kind != "box" && e.kind != "pine" && e.kind != "model";
@@ -298,6 +315,12 @@ struct Physics::Impl {
         settings.mAngularDamping = .05f;
         buoyancy[id] = world.physics.waterDensity * volume / mass;
         areas[id] = std::pow(volume, 2.f / 3.f);
+        if (e.character) { // Stays upright; floats about like a swimmer
+          settings.mAllowedDOFs =
+              EAllowedDOFs::TranslationX | EAllowedDOFs::TranslationY | EAllowedDOFs::TranslationZ;
+          settings.mAngularDamping = 1;
+          buoyancy[id] = .98f * world.physics.waterDensity / 1000;
+        }
       }
       bodies[id] = api.CreateAndAddBody(settings, dynamic ? EActivation::Activate
                                                           : EActivation::DontActivate);
@@ -383,6 +406,30 @@ Json Physics::step(World &world, int frames) {
       api.MoveKinematic(s.bodies.at(id), RVec3(p.x, p.y, p.z),
                         JPH::Quat(shown.x, shown.y, shown.z, shown.w).Normalized(), dt);
     }
+    if (const auto &c = world.controls; c.active() && !c.player.empty())
+      if (auto found = s.bodies.find(c.player); found != s.bodies.end()) {
+        // The player: horizontal velocity eases toward the intended one (less in the air), a
+        // press of jump leaves the ground, and the capsule faces the controls' heading.
+        auto body = found->second;
+        const auto &e = world.entities.at(c.player);
+        float r = e.character ? e.character->radius : .3f;
+        auto position = api.GetPosition(body);
+        RRayCast ray{position + Vec3(0, r, 0), Vec3(0, -(r + .12f), 0)};
+        RayCastResult hit;
+        IgnoreSingleBodyFilter self(body);
+        bool grounded = s.system->GetNarrowPhaseQuery().CastRay(ray, hit, {}, {}, self);
+        auto v = api.GetLinearVelocity(body);
+        float k = 1 - std::pow(c.smoothing, dt * 10) * 1.f;
+        if (!grounded)
+          k *= .25f;
+        float vx = v.GetX() + (c.move.x - v.GetX()) * k, vz = v.GetZ() + (c.move.z - v.GetZ()) * k;
+        float vy = c.jumping && grounded && n == 0 ? c.jump : v.GetY();
+        if (c.scheme == "vehicle" && grounded) // Cars do not slide sideways
+          vx = c.move.x, vz = c.move.z;
+        api.SetLinearVelocity(body, Vec3(vx, vy, vz));
+        auto q = c.facing();
+        api.SetRotation(body, JPH::Quat(q.x, q.y, q.z, q.w), EActivation::Activate);
+      }
     if (world.physics.wind > 0 && (world.weather.wind.x || world.weather.wind.z))
       for (const auto &[id, area] : s.areas) { // Quadratic air drag toward the wind
         auto body = s.bodies.at(id);

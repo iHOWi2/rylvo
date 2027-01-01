@@ -33,6 +33,7 @@ With `parent`, `position` and `rotation` are in the parent's frame: the child fo
 | `zone` | `{center, size}` (axis-aligned box) or `{center, radius}` (sphere). An entity is inside when its base point is. |
 | `who` | Optional `ids`, `tags` (any of), `kinds`; all given lists must match. By default every entity except effects. |
 | `on` | `enter` (default), `exit`, or `inside` (every tick while inside). |
+| `action` | Fire when this control action is pressed (see [controls.md](controls.md)) by an entity inside the zone; without `zone`, on every press by the player. |
 | `once`, `cooldown` | Fire only the first time; or wait this many seconds between firings. |
 | `actions` | Up to 32, run in order for the entity that fired. |
 

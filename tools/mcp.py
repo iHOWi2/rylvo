@@ -32,7 +32,8 @@ with follow, and add keyframes under "animation" (camera, environment, entities)
 asset_search and asset_fetch bring in free models, PBR materials (an entity's "material", for example on
 asset "builtin:cube" or "builtin:plane") and HDRI skies ("sky": {"hdri": ...}); credits go to CREDITS.md.
 "parent" attaches entities to others; "triggers" run actions when entities enter zones; "grade" colour-grades frames.
-Kind "sound" entities play files or synthesized sounds; "listen" describes what a sound or the scene sounds like."""
+Kind "sound" entities play files or synthesized sounds; "listen" describes what a sound or the scene sounds like.
+"controls" with a "character" player make scenes playable; "input" moves and looks like a player."""
 
 
 def log(*parts):

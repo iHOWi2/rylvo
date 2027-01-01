@@ -112,10 +112,16 @@ void parseTriggers(const Json &j, World &w) {
       bad(path, "expected a trigger object");
     for (const auto &[key, value] : spec.items())
       if (key != "zone" && key != "who" && key != "on" && key != "once" && key != "cooldown" &&
-          key != "actions" && key != "state")
-        bad(path + "." + key, "unknown field; expected zone, who, on, once, cooldown, actions");
+          key != "actions" && key != "state" && key != "action")
+        bad(path + "." + key,
+            "unknown field; expected zone, who, on, action, once, cooldown, actions");
     Trigger t;
-    const auto &zone = spec.contains("zone") ? spec["zone"] : Json();
+    if (auto action = spec.find("action"); action != spec.end())
+      t.action = text(*action, path + ".action");
+    t.hasZone = spec.contains("zone");
+    const auto &zone = spec.contains("zone") ? spec["zone"]
+                       : t.action.empty()    ? Json()
+                                             : Json{{"center", {0, 0, 0}}, {"radius", 1}};
     if (!zone.is_object() || !zone.contains("center"))
       bad(path + ".zone", "expected {center, size} (a box) or {center, radius} (a sphere)");
     for (const auto &[key, value] : zone.items())
@@ -265,11 +271,20 @@ Json World::fire() {
       if (t.accepts(id, e) && t.contains(e.position))
         inside.insert(id);
     std::vector<std::string> hits;
-    const auto &from = t.on == 1 ? t.inside : inside;
-    const auto &other = t.on == 1 ? inside : t.inside;
-    for (const auto &id : from)
-      if (t.on == 2 || !other.contains(id))
-        hits.push_back(id);
+    if (!t.action.empty()) { // Input triggers: on a press, for whoever is in the zone
+      if (controls.pressed.contains(t.action)) {
+        if (!t.hasZone)
+          hits.push_back(controls.player);
+        else
+          hits.assign(inside.begin(), inside.end());
+      }
+    } else {
+      const auto &from = t.on == 1 ? t.inside : inside;
+      const auto &other = t.on == 1 ? inside : t.inside;
+      for (const auto &id : from)
+        if (t.on == 2 || !other.contains(id))
+          hits.push_back(id);
+    }
     t.inside = inside;
     std::vector<std::pair<std::string, int>> runs;
     for (const auto &id : hits) {
@@ -282,7 +297,10 @@ Json World::fire() {
       runs.emplace_back(id, t.fired);
     }
     auto actions = t.actions;
-    const char *event = t.on == 0 ? "enter" : t.on == 1 ? "exit" : "inside";
+    const char *event = !t.action.empty() ? "press"
+                        : t.on == 0       ? "enter"
+                        : t.on == 1       ? "exit"
+                                          : "inside";
     for (const auto &[id, n] : runs) {
       Json record = {{"trigger", name}, {"event", event}, {"entity", id}, {"tick", tick}};
       auto errors = Json::array();
@@ -302,7 +320,13 @@ Json World::fire() {
             next.merge_patch(patch);
             auto parsed = World::parse(next, folder, this);
             parsed.tick = tick;
+            auto held = controls.held;
+            auto down = controls.down, pressed = controls.pressed;
+            auto move = controls.move;
+            bool jumping = controls.jumping;
             *this = std::move(parsed);
+            controls.held = held, controls.down = down, controls.pressed = pressed;
+            controls.move = move, controls.jumping = jumping;
           };
           if (verb == "impulse" || verb == "velocity") {
             auto &e = target();
