@@ -1,0 +1,298 @@
+{
+  "$defs": {
+    "entity": {
+      "additionalProperties": false,
+      "dependentRequired": {
+        "angular_velocity": [
+          "body"
+        ]
+      },
+      "else": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "asset"
+              ]
+            },
+            {
+              "required": [
+                "yaw"
+              ]
+            }
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "kind": {
+            "const": "model"
+          }
+        }
+      },
+      "properties": {
+        "angular_velocity": {
+          "default": [
+            0,
+            0,
+            0
+          ],
+          "description": "Spin in rad/s about world axes. Bodies only.",
+          "items": {
+            "maximum": 100,
+            "minimum": -100,
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "asset": {
+          "description": "glTF/GLB path relative to the scene, optionally with #node. Models only.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "body": {
+          "additionalProperties": false,
+          "description": "Makes the entity a dynamic rigid body: gravity, collisions, buoyancy. Its velocity, rotation and angular_velocity are then updated by step. Without a body, moving entities push bodies and still entities are solid scenery.",
+          "not": {
+            "required": [
+              "mass",
+              "density"
+            ]
+          },
+          "properties": {
+            "density": {
+              "description": "kg/m3. Defaults: boat 300, box 600, pine 550, model 700, tower 1800, island 2000, rock 2500. Lighter than water floats.",
+              "maximum": 30000,
+              "minimum": 1,
+              "type": "number"
+            },
+            "friction": {
+              "default": 0.6,
+              "maximum": 2,
+              "minimum": 0,
+              "type": "number"
+            },
+            "mass": {
+              "description": "Mass in kg. Default: density times collision volume.",
+              "maximum": 1000000,
+              "minimum": 0.001,
+              "type": "number"
+            },
+            "restitution": {
+              "default": 0.2,
+              "description": "Bounciness.",
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "color": {
+          "default": [
+            1,
+            1,
+            1
+          ],
+          "description": "RGB tint.",
+          "items": {
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "kind": {
+          "description": "Built-in shape, or model for a glTF/GLB asset.",
+          "enum": [
+            "boat",
+            "box",
+            "island",
+            "pine",
+            "rock",
+            "tower",
+            "woodland",
+            "model"
+          ]
+        },
+        "position": {
+          "$ref": "#/$defs/point",
+          "description": "Base point of the entity in world units (about metres)."
+        },
+        "rotation": {
+          "default": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "description": "Orientation as a unit quaternion [x, y, z, w] about the base point.",
+          "items": {
+            "maximum": 1,
+            "minimum": -1,
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "scale": {
+          "default": 1,
+          "maximum": 100,
+          "minimum": 0.01,
+          "type": "number"
+        },
+        "velocity": {
+          "default": [
+            0,
+            0,
+            0
+          ],
+          "description": "Units per second, applied on every step.",
+          "items": {
+            "maximum": 100,
+            "minimum": -100,
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "yaw": {
+          "default": 0,
+          "description": "Heading in degrees. Models only. Simulated models fold it into rotation.",
+          "maximum": 360,
+          "minimum": -360,
+          "type": "number"
+        }
+      },
+      "required": [
+        "kind",
+        "position"
+      ],
+      "then": {
+        "required": [
+          "asset"
+        ]
+      },
+      "type": "object"
+    },
+    "point": {
+      "items": {
+        "maximum": 10000,
+        "minimum": -10000,
+        "type": "number"
+      },
+      "maxItems": 3,
+      "minItems": 3,
+      "type": "array"
+    }
+  },
+  "$id": "https://github.com/iHOWi2/rylvo/blob/main/docs/schema/scene.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A Rylvo world. +Y is up, the water surface is y = 0, yaw 0 looks toward -Z and positive yaw turns right toward +X. Time advances in ticks of 1/60 s.",
+  "properties": {
+    "camera": {
+      "$ref": "#/$defs/point",
+      "description": "Camera position. y must be at least 0.1 (above the water)."
+    },
+    "daylight": {
+      "default": 0,
+      "description": "0 is golden hour, 1 is noon.",
+      "maximum": 1,
+      "minimum": 0,
+      "type": "number"
+    },
+    "entities": {
+      "additionalProperties": {
+        "$ref": "#/$defs/entity"
+      },
+      "description": "Entities by id. At most 48 of them may be islands or woodlands.",
+      "maxProperties": 512,
+      "propertyNames": {
+        "maxLength": 64,
+        "minLength": 1
+      },
+      "type": "object"
+    },
+    "fov": {
+      "default": 54.3,
+      "description": "Vertical field of view in degrees.",
+      "maximum": 85,
+      "minimum": 20,
+      "type": "number"
+    },
+    "landscape": {
+      "default": true,
+      "description": "Draw the distant mountain landscape. It is also solid ground for bodies.",
+      "type": "boolean"
+    },
+    "physics": {
+      "additionalProperties": false,
+      "description": "Rigid-body simulation settings, used when any entity has a body.",
+      "properties": {
+        "gravity": {
+          "default": 9.81,
+          "description": "Downward acceleration in m/s2.",
+          "maximum": 100,
+          "minimum": 0,
+          "type": "number"
+        },
+        "seabed": {
+          "default": -30,
+          "description": "Height of the flat seabed that stops sinking bodies.",
+          "maximum": -0.5,
+          "minimum": -1000,
+          "type": "number"
+        },
+        "water_density": {
+          "default": 1000,
+          "description": "Water density in kg/m3; bodies float when lighter than water. 0 disables water.",
+          "maximum": 20000,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "seed": {
+      "default": 1,
+      "description": "Seed for procedural shapes.",
+      "maximum": 1000000,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "sun": {
+      "default": 0.18,
+      "description": "Horizontal sun position, -1 left to 1 right.",
+      "maximum": 1,
+      "minimum": -1,
+      "type": "number"
+    },
+    "tick": {
+      "default": 0,
+      "description": "Current simulation tick.",
+      "maximum": 100000000,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "yaw": {
+      "default": 0,
+      "description": "Camera heading in degrees.",
+      "maximum": 360,
+      "minimum": -360,
+      "type": "number"
+    }
+  },
+  "required": [
+    "camera",
+    "entities"
+  ],
+  "title": "Rylvo scene",
+  "type": "object"
+}

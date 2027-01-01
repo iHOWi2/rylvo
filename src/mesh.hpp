@@ -10,4 +10,7 @@ struct Vertex {
 };
 using Mesh = std::vector<Vertex>;
 Mesh geometry(const World &world, bool mobile, int &landscapeVertices);
+// The triangles geometry() emits for one entity, and for the distant landscape.
+Mesh entityMesh(const World &world, const std::string &id, const Entity &entity);
+Mesh landscapeMesh(const World &world);
 } // namespace rylvo

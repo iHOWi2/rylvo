@@ -34,7 +34,7 @@ void Renderer::ModelBatch::upload(std::shared_ptr<const Model> data) {
   glBindBuffer(GL_ARRAY_BUFFER, buffers[2]);
   attribute(3, 4, offsetof(Instance, position));
   attribute(4, 3, offsetof(Instance, color));
-  attribute(5, 2, offsetof(Instance, cosine));
+  attribute(5, 4, offsetof(Instance, rotation));
   textures.resize(model->images.size());
   glGenTextures(GLsizei(textures.size()), textures.data());
   glActiveTexture(GL_TEXTURE7);
@@ -63,7 +63,7 @@ void Renderer::syncModels(const World &world) {
     if (e.kind != "model")
       continue;
     modelTriangles += int(models.at(e.asset).model->indices.size() / 3);
-    movingModels |= e.velocity.x != 0 || e.velocity.y != 0 || e.velocity.z != 0;
+    movingModels |= e.moving();
   }
 }
 
@@ -114,31 +114,34 @@ int Renderer::drawModels(const World &world, float aspect, float focal, float fl
       continue;
     auto &batch = models.at(e.asset);
     auto &model = *batch.model;
-    float yaw = e.yaw * .017453293f, ca = std::cos(yaw), sa = std::sin(yaw);
+    auto q = e.orientation();
+    // World-space box of the turned model: |R| times the half extents.
+    Vec axes[3] = {q.rotate({1, 0, 0}), q.rotate({0, 1, 0}), q.rotate({0, 0, 1})};
     auto center = (model.high + model.low) * (.5f * e.scale);
-    auto r = (model.high - model.low) * (.5f * e.scale);
-    Vec a =
-        e.position + Vec{ca * center.x - sa * center.z, center.y, sa * center.x + ca * center.z};
+    auto half = (model.high - model.low) * (.5f * e.scale);
+    Vec a = e.position + q.rotate(center);
+    Vec r{
+        std::abs(axes[0].x) * half.x + std::abs(axes[1].x) * half.y + std::abs(axes[2].x) * half.z,
+        std::abs(axes[0].y) * half.x + std::abs(axes[1].y) * half.y + std::abs(axes[2].y) * half.z,
+        std::abs(axes[0].z) * half.x + std::abs(axes[1].z) * half.y + std::abs(axes[2].z) * half.z};
     if (depth) {
-      // Project the whole rotated box into the same 84-unit square as lightSpace().
+      // Project the whole box into the same 84-unit square as lightSpace().
       float slope = 2.65f - 1.71f * world.daylight;
-      float rx = std::abs(ca) * r.x + std::abs(sa) * r.z;
-      float rz = std::abs(sa) * r.x + std::abs(ca) * r.z;
       float dx = a.x - 4 * std::round(world.camera.x / 4) - world.sun * slope * a.y;
       float dz = a.z - 4 * std::round(world.camera.z / 4) + slope * a.y;
-      if (std::abs(dx) > 42 + rx + std::abs(world.sun) * slope * r.y ||
-          std::abs(dz) > 42 + rz + slope * r.y)
+      if (std::abs(dx) > 42 + r.x + std::abs(world.sun) * slope * r.y ||
+          std::abs(dz) > 42 + r.z + slope * r.y)
         continue;
     } else {
       Vec offset = a - world.camera;
       float d = offset.x * s - offset.z * c, x = offset.x * c + offset.z * s;
-      float co = std::abs(c * ca + s * sa), si = std::abs(s * ca - c * sa);
-      float farthest = d + si * r.x + co * r.z, y = a.y * flip - world.camera.y;
-      if (farthest <= 0 || std::abs(x) > farthest * aspect / focal + co * r.x + si * r.z ||
+      float farthest = d + std::abs(s) * r.x + std::abs(c) * r.z, y = a.y * flip - world.camera.y;
+      float lateral = std::abs(c) * r.x + std::abs(s) * r.z;
+      if (farthest <= 0 || std::abs(x) > farthest * aspect / focal + lateral ||
           y - r.y > .84f * farthest / focal || y + r.y < -1.16f * farthest / focal)
         continue;
     }
-    batch.visible.push_back({e.position, e.scale, e.color, ca, sa});
+    batch.visible.push_back({e.position, e.scale, e.color, q});
   }
   int triangles = 0;
   for (auto &[key, batch] : models) {

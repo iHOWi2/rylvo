@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
+#include <optional>
 
 namespace rylvo {
 namespace fs = std::filesystem;
@@ -14,6 +15,27 @@ Json catalog() {
           {"tower", "tower"},
           {"island", "rocky island"},
           {"woodland", "forested island"}};
+}
+namespace {
+std::optional<fs::path> sandbox;
+}
+void setRoot(const fs::path &folder) {
+  std::error_code error;
+  auto full = fs::canonical(folder, error);
+  if (error || !fs::is_directory(full))
+    throw Error("io_error", "--root must be an existing folder: " + folder.string());
+  sandbox = full;
+}
+const fs::path *root() { return sandbox ? &*sandbox : nullptr; }
+const fs::path &confine(const fs::path &path) {
+  if (!sandbox)
+    return path;
+  std::error_code error;
+  auto full = fs::weakly_canonical(fs::absolute(path, error), error);
+  auto relative = full.lexically_relative(*sandbox);
+  if (error || relative.empty() || relative.is_absolute() || *relative.begin() == "..")
+    throw Error("forbidden", path.string() + " is outside the --root folder");
+  return path;
 }
 std::string plain(const char *message) {
   std::string text(message);
@@ -85,6 +107,32 @@ std::string kinds() {
   return list + "model";
 }
 
+Quat quaternion(const Json &v, const std::string &path) {
+  if (!v.is_array() || v.size() != 4)
+    bad(path, "expected unit quaternion [x, y, z, w]");
+  float q[4];
+  for (int i = 0; i < 4; i++)
+    q[i] = number(v[i], -1, 1, path + "[" + std::to_string(i) + "]");
+  float length = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
+  if (!(std::abs(length - 1) <= 2e-3f))
+    bad(path, "expected unit quaternion [x, y, z, w] (length 1)");
+  return {q[0], q[1], q[2], q[3]};
+}
+std::optional<Body> body(const Json &j, const std::string &path) {
+  auto v = optional(j, "body");
+  if (!v)
+    return std::nullopt;
+  auto where = join(path, "body");
+  fields(*v, {"mass", "density", "friction", "restitution"}, where);
+  if (v->contains("mass") && v->contains("density"))
+    bad(where, "give mass or density, not both");
+  Body b;
+  b.mass = number(*v, "mass", 0, .001f, 1000000, where);
+  b.density = number(*v, "density", 0, 1, 30000, where);
+  b.friction = number(*v, "friction", b.friction, 0, 2, where);
+  b.restitution = number(*v, "restitution", b.restitution, 0, 1, where);
+  return b;
+}
 Entity entity(const Json &j, const std::string &path) {
   if (!j.is_object())
     bad(path, "expected object");
@@ -94,7 +142,10 @@ Entity entity(const Json &j, const std::string &path) {
   auto kind = k.get<std::string>();
   std::string asset;
   if (kind == "model") {
-    fields(j, {"kind", "position", "velocity", "scale", "color", "asset", "yaw"}, path);
+    fields(j,
+           {"kind", "position", "velocity", "scale", "color", "asset", "yaw", "rotation",
+            "angular_velocity", "body"},
+           path);
     const auto &a = need(j, "asset", path);
     if (!a.is_string() || a.get_ref<const std::string &>().empty() ||
         a.get_ref<const std::string &>().find('\0') != std::string::npos)
@@ -104,15 +155,25 @@ Entity entity(const Json &j, const std::string &path) {
     static const auto builtins = catalog();
     if (!builtins.contains(kind))
       bad(join(path, "kind"), "unknown kind '" + kind + "'; expected one of " + kinds());
-    fields(j, {"kind", "position", "velocity", "scale", "color"}, path);
+    fields(
+        j,
+        {"kind", "position", "velocity", "scale", "color", "rotation", "angular_velocity", "body"},
+        path);
   }
-  return {kind,
-          vec(need(j, "position", path), -10000, 10000, join(path, "position")),
-          vec(j, "velocity", {}, -100, 100, path),
-          vec(j, "color", {1, 1, 1}, 0, 1, path),
-          number(j, "scale", 1, 0.01f, 100, path),
-          asset,
-          number(j, "yaw", 0, -360, 360, path)};
+  auto rotation = optional(j, "rotation");
+  Entity e{kind,
+           vec(need(j, "position", path), -10000, 10000, join(path, "position")),
+           vec(j, "velocity", {}, -100, 100, path),
+           vec(j, "color", {1, 1, 1}, 0, 1, path),
+           number(j, "scale", 1, 0.01f, 100, path),
+           asset,
+           number(j, "yaw", 0, -360, 360, path),
+           rotation ? quaternion(*rotation, join(path, "rotation")) : Quat{},
+           vec(j, "angular_velocity", {}, -100, 100, path),
+           body(j, path)};
+  if (!e.body && j.contains("angular_velocity"))
+    bad(join(path, "angular_velocity"), "only bodies spin; add a body");
+  return e;
 }
 } // namespace
 
@@ -123,7 +184,9 @@ int integer(const Json &v, int lo, int hi, const std::string &path) {
 }
 
 World World::parse(const Json &j, const fs::path &folder, const World *cache) {
-  fields(j, {"camera", "yaw", "sun", "daylight", "fov", "seed", "tick", "landscape", "entities"},
+  fields(j,
+         {"camera", "yaw", "sun", "daylight", "fov", "seed", "tick", "landscape", "physics",
+          "entities"},
          "");
   auto landscape = optional(j, "landscape");
   if (landscape && !landscape->is_boolean())
@@ -138,8 +201,16 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
           tick ? integer(*tick, 0, 100000000, "tick") : 0,
           landscape ? landscape->get<bool>() : true,
           {},
+          {},
           folder,
           {}};
+  if (auto physics = optional(j, "physics")) {
+    fields(*physics, {"gravity", "water_density", "seabed"}, "physics");
+    auto &p = w.physics;
+    p.gravity = number(*physics, "gravity", p.gravity, 0, 100, "physics");
+    p.waterDensity = number(*physics, "water_density", p.waterDensity, 0, 20000, "physics");
+    p.seabed = number(*physics, "seabed", p.seabed, -1000, -.5f, "physics");
+  }
   if (w.camera.y < 0.1f)
     bad("camera[1]", "must be at least 0.1 (the camera must stay above the water)");
   const std::string root;
@@ -163,7 +234,9 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
         model = cache->models.at(e.asset);
       else
         try {
-          model = std::make_shared<Model>(folder / e.asset);
+          model = std::make_shared<Model>(confine(folder / e.asset));
+        } catch (const Error &error) {
+          throw Error(error.code, path + ".asset: " + error.what());
         } catch (const std::exception &error) {
           throw Error("asset_error", path + ".asset: " + error.what());
         }
@@ -186,6 +259,17 @@ Json World::snapshot(const fs::path &output) const {
                    {"velocity", e.velocity},
                    {"scale", e.scale},
                    {"color", e.color}};
+    if (!e.rotation.identity())
+      objects[id]["rotation"] = e.rotation;
+    if (e.body) {
+      Json b = {{"friction", e.body->friction}, {"restitution", e.body->restitution}};
+      if (e.body->mass)
+        b["mass"] = e.body->mass;
+      if (e.body->density)
+        b["density"] = e.body->density;
+      objects[id]["body"] = b;
+      objects[id]["angular_velocity"] = e.spin;
+    }
     if (e.kind == "model") {
       fs::path path(e.asset);
       if (!output.empty() && path.is_relative())
@@ -196,9 +280,18 @@ Json World::snapshot(const fs::path &output) const {
       objects[id]["yaw"] = e.yaw;
     }
   }
-  return {{"camera", camera},   {"yaw", yaw},   {"sun", sun},   {"daylight", daylight},
-          {"fov", fov},         {"seed", seed}, {"tick", tick}, {"landscape", landscape},
-          {"entities", objects}};
+  Json scene = {{"camera", camera},   {"yaw", yaw},   {"sun", sun},   {"daylight", daylight},
+                {"fov", fov},         {"seed", seed}, {"tick", tick}, {"landscape", landscape},
+                {"entities", objects}};
+  if (!(physics == PhysicsSettings{}))
+    scene["physics"] = {{"gravity", physics.gravity},
+                        {"water_density", physics.waterDensity},
+                        {"seabed", physics.seabed}};
+  return scene;
+}
+bool World::dynamic() const {
+  return std::any_of(entities.begin(), entities.end(),
+                     [](const auto &item) { return bool(item.second.body); });
 }
 
 void World::step(int frames) {
@@ -206,8 +299,8 @@ void World::step(int frames) {
     throw Error("limit", "tick limit exceeded (at most 100000000)");
   std::vector<std::pair<Entity *, Vec>> next;
   for (auto &[id, e] : entities) {
-    if (!e.velocity.x && !e.velocity.y && !e.velocity.z)
-      continue;
+    if (e.body || (!e.velocity.x && !e.velocity.y && !e.velocity.z))
+      continue; // Bodies move only in the physics simulation.
     const auto delta = e.velocity * (1.f / 60.f);
     auto p = e.position;
     for (int n = 0; n < frames; ++n)
@@ -233,6 +326,7 @@ Json load(const std::string &path) {
   }
 }
 void replaceFile(const fs::path &path, const std::function<bool(const fs::path &)> &write) {
+  confine(path);
   auto temporary = path;
   temporary += ".rylvo-tmp";
   std::error_code ignored;

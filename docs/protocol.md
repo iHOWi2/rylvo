@@ -10,7 +10,7 @@ Success: `{"ok":true,"result":...}`. Failure: `{"ok":false,"error":"...","code":
 | `patch` | `data` | `patch SCENE PATCH_FILE OUT` | Tick and entity count |
 | `step` | `frames` (0–36000) | `step SCENE FRAMES OUT` | Tick and entity count |
 | `save` | `file` | session only | Tick and entity count |
-| `render` | `file`, optional `width`, `height` | `render SCENE PNG [W H]` | File, renderer and frame statistics |
+| `render` | `file`, optional `width`, `height`, `inline`, `objects` | `render SCENE PNG [W H]` | File, renderer and frame statistics; base64 `png` with `inline`, visible `objects` on request |
 | `bench` | `frames` (1–3600), optional `width`, `height`, `sweep` | `bench SCENE FRAMES [W H]` | Renderer and timing statistics |
 | `assets` | none | `assets list` (built-ins only) | Built-in catalog and loaded model information |
 | `model` | `file` (scene-relative, optional `#N`) | `assets inspect FILE` (working-directory-relative) | Model bounds, counts, bytes and node list |
@@ -66,6 +66,7 @@ Every failure has a stable `code` in addition to the human-readable `error`: `{"
 | `io_error` | A file could not be read or written |
 | `asset_error` | A glTF/GLB file is missing, invalid or unsupported |
 | `gpu_unavailable` | No OpenGL 3.3 / GLES 3 context could be created |
+| `forbidden` | A path resolves outside the `--root` folder |
 | `unavailable` | The feature is not available on this platform or install |
 
 Any request may carry a `tag` (any JSON value), which is copied into its reply. Requests with fields their op does not accept are rejected. Blank lines are ignored.
@@ -73,3 +74,47 @@ Any request may carry a `tag` (any JSON value), which is copied into its reply. 
 `{"op":"version"}` (or `rylvo version`) returns the engine `version`, the `protocol` number (currently 1, incremented on incompatible changes), `platform`, every op with its accepted fields, the entity `kinds` and numeric `limits`.
 
 Files written by `save`, `render` and the one-shot commands are first written beside the target as `NAME.rylvo-tmp` and then renamed over it.
+
+## Confining file access
+
+Pass `--root DIR` to any scene command, for example `rylvo serve scene.json --root .`, when requests come from an agent you do not fully trust. Every file the protocol reads or writes must then resolve inside `DIR`: `save` and `render` outputs, `model` files, entity `asset` references and the files they depend on. Paths are resolved through symbolic links, so a link pointing outside the folder is rejected too. Violations fail with `code: "forbidden"` and leave the scene unchanged; `version` reports the active `root`. The scene named on the command line and one-shot `patch` files are chosen by the operator and are not restricted.
+
+## Seeing and querying the world
+
+Agents can ask what is where without a GPU. Queries run on a CPU copy of the rendered geometry (a bounding volume hierarchy per entity, rebuilt only for entities that moved), so answers match the image. Foliage cards face the camera as drawn and count as solid.
+
+Conventions: +Y is up and the water surface is the plane y = 0. `yaw` 0 looks toward -Z, positive yaw turns right toward +X. The camera never pitches; its horizon sits 0.16 of the half-height above the image centre and `fov` is vertical. Image coordinates are pixels from the top-left corner.
+
+| `op` | Fields | Result |
+|---|---|---|
+| `raycast` | `origin`, `direction`, optional `range` (10000), `water` (true), `ignore` (ids) | `hit`: `id` (null for terrain and water), `surface` (`entity`, `terrain`, `water`), `point`, `normal`, `distance`; or null |
+| `pick` | `x`, `y`, optional `width`, `height` (1280x720) | The first `hit` under an image pixel and the `ray` used |
+| `project` | `points` (up to 4096), optional `width`, `height` | `[u, v, depth]` per point, or null behind the camera |
+| `look` | optional `width`, `height`, `columns` (128), `rows` | Visible `objects` with `kind`, `coverage` (share of the image), pixel `bbox` `[x0, y0, x1, y1]` and nearest `distance`, largest first, plus `background` shares of sky, water and terrain |
+| `query` | `center`, `radius`, optional `kind`, `limit` | Entities whose position is within the radius, nearest first, with `bounds` |
+| `ground` | `x`, `z` | Height `y` of the highest surface there, its `surface`, `id` and `normal` |
+| `checkpoint` | `name` | Keeps a copy of the whole world in memory (up to 64) |
+| `restore` | `name` | Returns the world to a checkpoint |
+| `forget` | `name` | Drops a checkpoint |
+| `checkpoints` | none | Checkpoint names with their tick and entity count |
+
+`look` samples the image on a grid, so bounding boxes are accurate to one grid cell (5 px at the default 128 columns for 640 px); raise `columns` up to 512 for finer boxes. A `render` with `"objects":true` returns the same list for the rendered frame, and `"inline":true` returns the PNG as base64 in `png`, with `file` optional. Checkpoints live only as long as the `serve` session.
+
+## Physics
+
+Give an entity a `body` to make it a dynamic rigid body simulated by [Jolt Physics](https://github.com/jrouwe/JoltPhysics): gravity, collisions with friction and restitution, buoyancy and a seabed. `step` then updates its `position`, `rotation`, `velocity` and `angular_velocity` and reports new contacts.
+
+```json
+{"crate": {"kind": "box", "position": [0, 6, 0], "body": {"density": 600}},
+ "anchor": {"kind": "rock", "position": [3, 0, 0], "scale": 2, "body": {"mass": 9000}},
+ "ferry": {"kind": "boat", "position": [-10, 0, 0], "velocity": [2, 0, 0]}}
+```
+
+- **Roles.** Entities with a body are dynamic. Moving entities without one (non-zero `velocity`) are kinematic: they follow their velocity exactly as before and push bodies out of the way. Everything else, including islands and the distant landscape, is solid static scenery. Pines collide with a trunk-sized cylinder and foliage cards are not solid.
+- **Mass.** `mass` in kg, or `density` in kg/m3 times the collision volume. Defaults: boat 300 (its hull encloses air), box 600, pine 550, model 700, tower 1800, island 2000, rock 2500.
+- **Water.** Bodies float by their submerged volume (Archimedes): a 600 kg/m3 crate sits 60 % under. Water drag and wave damping settle bobbing within seconds. Boats float on their hull, with ballast low in the keel, so they right themselves. Denser bodies sink to a flat seabed.
+- **Scene settings.** `"physics": {"gravity": 9.81, "water_density": 1000, "seabed": -30}`; `water_density` 0 removes water.
+- **Contacts.** The `step` reply lists up to 256 new contacts as `{"a", "b", "tick", "point", "speed"}`, where `speed` is the impact speed along the contact normal in m/s, plus `contacts_total`. `a` and `b` are entity ids, `"seabed"` or `"terrain"`.
+- **Rotation.** Any entity may have a `rotation` quaternion `[x, y, z, w]` about its base point. For simulated models, `yaw` is folded into `rotation`.
+- **Determinism.** The simulation is single-threaded and built with Jolt's cross-platform determinism: the same scene and the same requests give bit-identical results, and `step 60` twice equals `step 120`. Any `patch`, `place` or `restore` rebuilds the bodies from the scene, which clears contact caches.
+- **Integration.** 60 Hz semi-implicit Euler with continuous collision detection for bodies; there is no artificial air drag, so velocity after 1 s of free fall is exactly 9.81 m/s.

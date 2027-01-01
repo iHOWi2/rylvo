@@ -315,6 +315,15 @@ struct Builder {
         }
     }
   }
+  // Adds an entity and turns its vertices about its base point.
+  void place(const Entity &e) {
+    auto first = mesh.size();
+    add(e);
+    if (e.rotation.identity())
+      return;
+    for (auto i = first; i < mesh.size(); i++)
+      mesh[i].p = e.position + e.rotation.rotate(mesh[i].p - e.position);
+  }
   void add(const Entity &e) {
     tint = e.color;
     auto p = e.position;
@@ -341,6 +350,12 @@ struct Builder {
     }
   }
 };
+unsigned entitySeed(const World &world, const std::string &id) {
+  unsigned seed = world.seed;
+  for (unsigned char c : id)
+    seed = seed * 31u + c;
+  return seed;
+}
 } // namespace
 Mesh geometry(const World &world, bool mobile, int &landscapeVertices) {
   Builder b{{}, std::mt19937(world.seed)};
@@ -348,14 +363,21 @@ Mesh geometry(const World &world, bool mobile, int &landscapeVertices) {
     b.mountains();
   landscapeVertices = static_cast<int>(b.mesh.size());
   for (const auto &[id, e] : world.entities) {
-    if ((e.velocity.x != 0 || e.velocity.y != 0 || e.velocity.z != 0) != mobile)
+    if (e.moving() != mobile)
       continue;
-    unsigned seed = world.seed;
-    for (unsigned char c : id)
-      seed = seed * 31u + c;
-    b.rng.seed(seed);
-    b.add(e);
+    b.rng.seed(entitySeed(world, id));
+    b.place(e);
   }
+  return std::move(b.mesh);
+}
+Mesh entityMesh(const World &world, const std::string &id, const Entity &entity) {
+  Builder b{{}, std::mt19937(entitySeed(world, id))};
+  b.place(entity);
+  return std::move(b.mesh);
+}
+Mesh landscapeMesh(const World &world) {
+  Builder b{{}, std::mt19937(world.seed)};
+  b.mountains();
   return std::move(b.mesh);
 }
 } // namespace rylvo

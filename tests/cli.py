@@ -152,6 +152,15 @@ with tempfile.TemporaryDirectory() as tmp:
     model = Path(tmp) / 'flag.gltf'
     model.write_text(json.dumps(gltf))
     cli('assets', 'inspect', 'flag.gltf', ok=False)
+    # Misaligned accessors are invalid glTF and would be undefined behavior to read.
+    misaligned = json.loads(json.dumps(gltf))
+    misaligned['buffers'][0] = {'byteLength': len(data) + 4, 'uri': 'data:application/octet-stream;base64,' +
+                                __import__('base64').b64encode(data + bytes(4)).decode()}
+    misaligned['accessors'][0]['byteOffset'] = 2
+    misaligned['bufferViews'][0]['byteLength'] = len(data) + 4
+    (Path(tmp) / 'misaligned.gltf').write_text(json.dumps(misaligned))
+    assert 'misaligned' in json.loads(subprocess.run([exe, 'assets', 'inspect', 'misaligned.gltf'],
+                                      cwd=tmp, capture_output=True, text=True).stdout)['error']
     dependency = Path(tmp) / 'flag mesh.bin'
     dependency.write_bytes(data)
     assert cli('assets', 'inspect', 'flag.gltf') == info
@@ -211,3 +220,279 @@ with tempfile.TemporaryDirectory() as tmp:
         assert 'asset' not in request('inspect', id='flag')
         proc.stdin.close()
         assert proc.wait(timeout=10) == 0
+
+    # --root confines protocol file access, including symbolic links and model assets.
+    jail = Path(tmp) / 'jail'
+    jail.mkdir()
+    (jail / 'scene.json').write_text(Path(scene).read_text())
+    with subprocess.Popen([exe, 'serve', 'scene.json', '--root', '.'], cwd=jail, text=True,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        assert request('version')['root']
+        request('save', file='inside.json')
+        forbidden = [dict(op='save', file='../out.json'), dict(op='save', file=str(model)),
+                     dict(op='render', file='../out.png', width=64, height=64),
+                     dict(op='model', file='../flag.glb'),
+                     dict(op='place', id='m', entity=dict(kind='model', asset='../flag.glb',
+                                                          position=[0, 0, 0]))]
+        if os.name != 'nt':
+            (jail / 'escape').symlink_to(tmp)
+            forbidden.append(dict(op='save', file='escape/out.json'))
+        for item in forbidden:
+            reply = raw(json.dumps(item))
+            assert reply['code'] == 'forbidden', (item, reply)
+        assert 'm' not in request('inspect')['entities']
+        proc.stdin.close()
+        assert proc.wait(timeout=10) == 0
+    assert (jail / 'inside.json').exists() and not (Path(tmp) / 'out.json').exists()
+    cli('inspect', scene, '--root', 'no-such-folder', ok=False)
+
+    # Spatial queries see exactly the geometry the renderer draws.
+    query_scene = Path(tmp) / 'query.json'
+    query_scene.write_text(json.dumps({'camera': [0, 2, 8], 'landscape': False, 'entities': {
+        'red': {'kind': 'box', 'position': [-3, 0, -2], 'scale': 2, 'color': [1, 0, 0]},
+        'green': {'kind': 'box', 'position': [4, 0, -6], 'scale': 3},
+        'boat': {'kind': 'boat', 'position': [0, 0, 1], 'velocity': [1, 0, 0]},
+        'isle': {'kind': 'woodland', 'position': [0, 0, -60], 'scale': 12}}}))
+    with subprocess.Popen([exe, 'serve', str(query_scene)], text=True,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        down = dict(origin=[-3, 5, -2], direction=[0, -1, 0])
+        hit = request('raycast', **down)['hit']
+        assert hit['id'] == 'red' and hit['surface'] == 'entity', hit
+        assert abs(hit['point'][1] - 2) < 1e-4 and abs(hit['distance'] - 3) < 1e-4
+        assert abs(hit['normal'][1] - 1) < 1e-6
+        assert request('raycast', ignore=['red'], **down)['hit']['surface'] == 'water'
+        assert request('raycast', ignore=['red'], water=False, **down)['hit'] is None
+        assert request('raycast', range=2, **down)['hit'] is None
+        assert raw(json.dumps(dict(op='raycast', origin=[0, 1, 0], direction=[0, 0, 0])))['code'] \
+            == 'invalid_request'
+        ground = request('ground', x=4, z=-6)
+        assert ground['id'] == 'green' and abs(ground['y'] - 3) < 1e-4
+        assert request('ground', x=40, z=40)['surface'] == 'water'
+        assert request('ground', x=0, z=-60)['id'] == 'isle'
+        near = request('query', center=[0, 0, 0], radius=10)['entities']
+        assert [e['id'] for e in near] == ['boat', 'red', 'green'], near
+        assert near[1]['bounds'] == {'min': [-4, 0, -3], 'max': [-2, 2, -1]}
+        assert [e['id'] for e in request('query', center=[0, 0, 0], radius=100, kind='box',
+                                         limit=1)['entities']] == ['red']
+        view = request('look', width=640, height=360)
+        boxes = {o['id']: o for o in view['objects']}
+        assert {'red', 'green', 'boat', 'isle'} <= set(boxes), view
+        assert abs(sum(o['coverage'] for o in view['objects']) + sum(view['background'].values()) - 1) < 1e-4
+        x0, y0, x1, y1 = boxes['red']['bbox']
+        assert request('pick', x=(x0 + x1) / 2, y=(y0 + y1) / 2, width=640, height=360)['hit']['id'] == 'red'
+        assert request('pick', x=320, y=2, width=640, height=360)['hit'] is None  # Sky
+        u, v, depth = request('project', points=[[4, 1.5, -6]], width=640, height=360)['points'][0]
+        gx0, gy0, gx1, gy1 = boxes['green']['bbox']
+        assert gx0 <= u <= gx1 and gy0 <= v <= gy1 and abs(depth - 14) < 1e-3
+        assert request('project', points=[[0, 0, 20]])['points'] == [None]  # Behind the camera
+        # Checkpoints restore the whole world, including moving entities.
+        request('checkpoint', name='start')
+        request('step', frames=60)
+        assert abs(request('inspect', id='boat')['position'][0] - 1) < 1e-3
+        assert request('query', center=[1, 0, 1], radius=0.01)['entities'][0]['id'] == 'boat'
+        assert request('restore', name='start')['tick'] == 0
+        assert request('inspect', id='boat')['position'][0] == 0
+        assert request('checkpoints') == {'start': {'tick': 0, 'entities': 4}}
+        request('forget', name='start')
+        assert raw('{"op":"restore","name":"start"}')['code'] == 'not_found'
+        if '--gpu' in sys.argv:
+            import base64
+            still = request('render', inline=True, objects=True, width=160, height=90)
+            assert base64.b64decode(still['png']).startswith(b'\x89PNG') and 'file' not in still
+            assert {o['id'] for o in still['objects']} >= {'red', 'green'}
+        proc.stdin.close()
+        assert proc.wait(timeout=10) == 0
+
+    # The embedded JSON Schema agrees with the engine's own validation.
+    schema = json.loads(subprocess.run([exe, 'schema'], capture_output=True, text=True).stdout)
+    with subprocess.Popen([exe, 'serve', scene], text=True, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE) as proc:
+        accepted = request('version')['ops']
+        assert request('schema') == schema
+        proc.stdin.close()
+        proc.wait(timeout=10)
+    assert set(schema['ops']) == set(accepted), set(schema['ops']) ^ set(accepted)
+    for op, spec in schema['ops'].items():
+        assert set(spec['input']['properties']) == set(accepted[op]), op
+        assert spec['description'] and isinstance(spec['readOnly'], bool)
+
+    def valid(value, rule, defs):
+        if '$ref' in rule:
+            return valid(value, defs[rule['$ref'].split('/')[-1]], defs)
+        kind = rule.get('type')
+        types = {'object': dict, 'array': list, 'string': str, 'boolean': bool}
+        if kind == 'number' and (isinstance(value, bool) or not isinstance(value, (int, float))):
+            return False
+        if kind == 'integer' and (isinstance(value, bool) or not isinstance(value, int)):
+            return False
+        if kind in types and not isinstance(value, types[kind]):
+            return False
+        if 'enum' in rule and value not in rule['enum'] or 'const' in rule and value != rule['const']:
+            return False
+        if 'minimum' in rule and value < rule['minimum'] or 'maximum' in rule and value > rule['maximum']:
+            return False
+        if isinstance(value, str) and not rule.get('minLength', 0) <= len(value) <= rule.get('maxLength', 1e9):
+            return False
+        if isinstance(value, list):
+            if not rule.get('minItems', 0) <= len(value) <= rule.get('maxItems', 1e9):
+                return False
+            if 'items' in rule and not all(valid(v, rule['items'], defs) for v in value):
+                return False
+        if isinstance(value, dict):
+            if any(k not in value for k in rule.get('required', [])) or len(value) > rule.get('maxProperties', 1e9):
+                return False
+            if 'propertyNames' in rule and not all(valid(k, rule['propertyNames'], defs) for k in value):
+                return False
+            for key, item in value.items():
+                sub = rule.get('properties', {}).get(key, rule.get('additionalProperties', True))
+                if sub is False or (isinstance(sub, dict) and not valid(item, sub, defs)):
+                    return False
+        if 'not' in rule and valid(value, rule['not'], defs):
+            return False
+        if isinstance(value, dict) and any(k in value and any(r not in value for r in need)
+                                           for k, need in rule.get('dependentRequired', {}).items()):
+            return False
+        if 'anyOf' in rule and not any(valid(value, r, defs) for r in rule['anyOf']):
+            return False
+        if 'if' in rule:
+            branch = rule.get('then' if valid(value, rule['if'], defs) else 'else')
+            if branch and not valid(value, branch, defs):
+                return False
+        return True
+
+    scene_schema = schema['scene']
+    candidates = [json.loads(p.read_text()) for p in sorted(Path(scene).parent.glob('*.json'))]
+    base = json.loads(Path(scene).read_text())
+    for entity in ({'kind': 'box', 'position': [0, 0, 0], 'scale': 500},
+                   {'kind': 'box', 'position': [0, 0, 0], 'yaw': 10},
+                   {'kind': 'model', 'position': [0, 0, 0]},
+                   {'kind': 'oak', 'position': [0, 0, 0]},
+                   {'kind': 'box', 'position': [0, 0]},
+                   {'kind': 'box', 'position': [0, 0, 0], 'velocity': [0, 0, 101]},
+                   {'kind': 'box', 'position': [0, 0, 0], 'colour': [1, 1, 1]},
+                   {'kind': 'pine', 'position': [1, 0, 2], 'color': [0.2, 0.5, 0.3], 'scale': 4},
+                   {'kind': 'box', 'position': [0, 1, 0], 'body': {'density': 900, 'friction': 1}},
+                   {'kind': 'box', 'position': [0, 1, 0], 'body': {'mass': 5, 'density': 900}},
+                   {'kind': 'box', 'position': [0, 1, 0], 'body': {'bounce': 1}},
+                   {'kind': 'box', 'position': [0, 1, 0], 'angular_velocity': [0, 1, 0]},
+                   {'kind': 'box', 'position': [0, 1, 0], 'angular_velocity': [0, 1, 0], 'body': {}},
+                   {'kind': 'boat', 'position': [0, 0, 0], 'rotation': [0, 0.6, 0, 0.8]},
+                   {'kind': 'boat', 'position': [0, 0, 0], 'rotation': [0, 0, 1]}):
+        candidates.append(dict(base, entities=dict(base['entities'], probe=entity)))
+    candidates += [dict(base, physics={'gravity': 3.7, 'seabed': -12}), dict(base, physics={'seabed': 0}),
+                   dict(base, physics={'wind': 1}),
+                   dict(base, seed=1.5), dict(base, landscape='yes'), dict(base, fov=90),
+                   dict(base, extra=1), {'camera': [0, 2, 0]}]
+    checked = Path(tmp) / 'candidate.json'
+    for candidate in candidates:
+        checked.write_text(json.dumps(candidate))
+        engine = subprocess.run([exe, 'inspect', str(checked)], capture_output=True, text=True)
+        engine_ok = json.loads(engine.stdout)['ok'] or json.loads(engine.stdout)['code'] in ('asset_error', 'not_found')
+        assert valid(candidate, scene_schema, scene_schema['$defs']) == engine_ok, candidate
+
+    # MCP server over stdio, speaking raw JSON-RPC.
+    with subprocess.Popen([exe, 'mcp', scene], text=True, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE) as proc:
+        def rpc(method, ident=1, **params):
+            print(json.dumps({'jsonrpc': '2.0', 'id': ident, 'method': method, 'params': params}),
+                  file=proc.stdin, flush=True)
+            return json.loads(proc.stdout.readline())
+        hello = rpc('initialize', protocolVersion='2025-06-18', capabilities={},
+                    clientInfo={'name': 'test', 'version': '1'})['result']
+        assert hello['protocolVersion'] == '2025-06-18' and hello['serverInfo']['name'] == 'rylvo'
+        print(json.dumps({'jsonrpc': '2.0', 'method': 'notifications/initialized'}),
+              file=proc.stdin, flush=True)
+        tools = {t['name']: t for t in rpc('tools/list', 2)['result']['tools']}
+        assert set(tools) == set(schema['ops']) and tools['look']['annotations']['readOnlyHint']
+        assert tools['raycast']['inputSchema'] == schema['ops']['raycast']['input']
+        looked = rpc('tools/call', 3, name='look', arguments={'width': 320, 'height': 180})['result']
+        assert not looked.get('isError') and 'objects' in looked['structuredContent']
+        failed = rpc('tools/call', 4, name='inspect', arguments={'id': 'nope'})['result']
+        assert failed['isError'] and failed['content'][0]['text'].startswith('not_found:')
+        assert rpc('tools/call', 5, name='nope', arguments={})['error']['code'] == -32602
+        assert rpc('nope/method', 6)['error']['code'] == -32601
+        assert rpc('resources/read', 7, uri='rylvo://scene')['result']['contents'][0]['text']
+        assert rpc('tools/call', 8, name='save', arguments={'file': '../x.json'})['result']['isError']
+        if '--gpu' in sys.argv:
+            shot = rpc('tools/call', 9, name='render', arguments={'width': 96, 'height': 54})['result']
+            assert [c['type'] for c in shot['content']] == ['text', 'image'], shot
+        proc.stdin.close()
+        assert proc.wait(timeout=10) == 0
+
+    # Python client and the example agent.
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'python'))
+    import rylvo
+    with rylvo.Engine(scene, exe=exe) as engine:
+        assert engine.info['protocol'] == 1 and engine.look()['objects']
+        try:
+            engine.inspect(id='nope')
+            raise AssertionError('expected RylvoError')
+        except rylvo.RylvoError as error:
+            assert error.code == 'not_found'
+        env = rylvo.Env(engine, act=lambda e, a: None, observe=lambda e: e.inspect()['tick'],
+                        reward=lambda e, tick: tick, done=lambda e, tick: tick >= 12, frames=6)
+        assert env.reset() == (0, {'tick': 0})
+        assert env.step(None)[:4] == (6, 6.0, False, False)
+        assert env.step(None)[:4] == (12, 12.0, True, False)
+        assert env.reset()[0] == 0
+    agent = subprocess.run([sys.executable, str(Path(__file__).resolve().parent.parent / 'examples' / 'agent.py')],
+                           env=dict(os.environ, RYLVO_EXE=str(Path(exe).resolve())), capture_output=True, text=True)
+    assert agent.returncode == 0 and "'reached': True" in agent.stdout, agent.stdout + agent.stderr
+    check = subprocess.run([sys.executable, str(Path(__file__).resolve().parent.parent / 'tools' / 'schema.py'), exe, '--check'],
+                           capture_output=True, text=True)
+    assert check.returncode == 0, check.stderr
+
+    # Rigid-body physics: gravity, buoyancy, a seabed, contacts, kinematic pushing.
+    physics_scene = Path(tmp) / 'physics.json'
+    physics_scene.write_text(json.dumps({'camera': [0, 4, 20], 'landscape': False, 'entities': {
+        'crate': {'kind': 'box', 'position': [0, 0.5, 0], 'body': {}},
+        'stone': {'kind': 'rock', 'position': [8, 0, 0], 'scale': 1.5, 'body': {}},
+        'drop': {'kind': 'box', 'position': [0, 60, -20], 'scale': 0.5, 'body': {'density': 7800}},
+        'dock': {'kind': 'box', 'position': [20, 0, -20], 'scale': 3},
+        'ball': {'kind': 'box', 'position': [20, 8, -20], 'scale': 0.6, 'body': {'restitution': 0}},
+        'skiff': {'kind': 'boat', 'position': [-8, 0.5, 0], 'rotation': [0.2588, 0, 0, 0.9659], 'body': {}},
+        'float': {'kind': 'box', 'position': [-20, -0.5, 10], 'body': {}},
+        'pusher': {'kind': 'box', 'position': [-23, -0.5, 10], 'velocity': [2, 0, 0]}}}))
+    with subprocess.Popen([exe, 'serve', str(physics_scene)], text=True,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        first = request('step', frames=60)
+        drop = request('inspect', id='drop')
+        assert abs(drop['velocity'][1] + 9.81) < 0.01, drop  # No artificial air drag
+        assert abs(60 - drop['position'][1] - 9.81 / 3600 * 60 * 61 / 2) < 0.01  # Semi-implicit Euler
+        rest = request('step', frames=1200)
+        pairs = {tuple(sorted((c['a'], c['b']))) for c in first['contacts'] + rest['contacts']}
+        assert ('ball', 'dock') in pairs and ('seabed', 'stone') in pairs, pairs
+        crate = request('inspect', id='crate')
+        assert -0.66 < crate['position'][1] < -0.56, crate  # Archimedes: 600 / 1000 submerged
+        assert max(map(abs, crate['velocity'])) < 0.02, crate  # Waves damp the bobbing
+        assert abs(request('query', center=[8, -28, 0], radius=5)['entities'][0]['bounds']['min'][1] + 30) < 0.05
+        assert abs(request('inspect', id='ball')['position'][1] - 3) < 0.01
+        x, y, z, w = request('inspect', id='skiff')['rotation']
+        assert 1 - 2 * (x * x + z * z) > 0.99, (x, y, z, w)  # The boat rights itself
+        assert request('inspect', id='float')['position'][0] > 1  # Pushed by the kinematic box
+        # Look and raycast see bodies where physics put them.
+        assert request('ground', x=20, z=-20)['id'] == 'ball'
+        proc.stdin.close()
+        assert proc.wait(timeout=10) == 0
+    def simulate(splits):
+        global proc
+        with subprocess.Popen([exe, 'serve', str(physics_scene)], text=True,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+            for frames in splits:
+                request('step', frames=frames)
+            state = request('inspect')
+            proc.stdin.close()
+            proc.wait(timeout=10)
+            return state
+    once = simulate([180])
+    assert once == simulate([180]) and once == simulate([60, 120])  # Deterministic, split-invariant
+    for entity, path in (({'kind': 'box', 'position': [0, 1, 0], 'body': {'mass': 1, 'density': 2}}, 'body'),
+                         ({'kind': 'box', 'position': [0, 1, 0], 'angular_velocity': [1, 0, 0]}, 'angular_velocity'),
+                         ({'kind': 'box', 'position': [0, 1, 0], 'rotation': [0, 0, 0, 2]}, 'rotation[3]'),
+                         ({'kind': 'box', 'position': [0, 1, 0], 'rotation': [0, 0.5, 0, 0.5]}, 'rotation')):
+        with subprocess.Popen([exe, 'serve', str(physics_scene)], text=True,
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+            reply = raw(json.dumps({'op': 'place', 'id': 'x', 'entity': entity}))
+            proc.stdin.close()
+            proc.wait(timeout=10)
+        assert reply['code'] == 'invalid_field' and reply['error'].startswith('entities.x.' + path), reply

@@ -2,9 +2,20 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.3.1 · unreleased
+## 0.5.0 · unreleased
 
 ### Added
+- Rigid-body physics with Jolt Physics 5.3 (cross-platform deterministic, single-threaded): entities with a `body` fall, collide, tumble and float. Buoyancy by submerged volume, water drag and wave damping, a seabed, kinematic pushers, per-kind densities, and contacts with impact speeds in the `step` reply. Scene-wide `physics` settings.
+- `rotation` quaternions for every entity, drawn by the renderer (models via a quaternion instance attribute), seen by spatial queries and simulated by physics; `angular_velocity` for bodies.
+- `rylvo mcp`: a Model Context Protocol server (stdio, standard-library Python) exposing every op as a tool with its JSON Schema, renders as images, and the scene and its schema as resources. File access is confined to the scene folder by default. See docs/mcp.md.
+- `rylvo schema` and the `schema` op: JSON Schema for scenes and for every op's input, with agent-oriented descriptions. Generated copies in docs/schema/, checked in CI.
+- Python client (`python/rylvo.py`, `pip install ./python`) with a Gymnasium-style `Env`, and `examples/agent.py`, an agent that steers a boat around a reef to a buoy.
+- Spatial queries on a CPU copy of the rendered geometry: `raycast`, `pick` (what is under a pixel), `project` (world to image), `look` (visible entities with coverage, bounding boxes and distance), `query` (entities in a radius) and `ground` (surface height). Results match GPU renders to within a few pixels.
+- In-memory `checkpoint`, `restore`, `forget` and `checkpoints` for trying alternatives and rolling back.
+- `render` can return the PNG inline as base64 (`inline`) and the visible objects of the frame (`objects`).
+- `--root DIR` confines every file the protocol reads or writes to one folder, following symbolic links. Violations fail with the new `forbidden` code.
+- libFuzzer targets for scene parsing (with snapshot round-trip and mesh-generation checks) and glTF/GLB import, a seed corpus, and a 4-minute CI fuzzing job.
+- CONTRIBUTING.md with build, test, sanitizer, fuzzing and formatting instructions.
 - `rylvo --version`, `-h`, and the `version` op / `rylvo version` command. It reports the engine and protocol versions, platform, every op with its accepted fields, entity kinds and limits, so agents can discover capabilities at runtime.
 - Every failure reply has a stable machine-readable `code`: `invalid_request`, `invalid_field`, `unknown_op`, `parse_error`, `not_found`, `limit`, `out_of_bounds`, `io_error`, `asset_error`, `gpu_unavailable`, `unavailable`.
 - Optional request `tag` (any JSON value), echoed in the reply to correlate requests.
@@ -18,6 +29,7 @@ All notable changes to Rylvo are documented here. The project follows [Semantic 
 - Unknown one-shot commands fail before the scene is loaded.
 
 ### Fixed
+- glTF accessors with offsets or strides that are not multiples of their component size caused misaligned reads (undefined behavior, found by fuzzing). They are now rejected as the glTF specification requires, and GLB binary chunks are copied to aligned memory.
 - `save`, `render` and the one-shot `patch`/`step`/`place` outputs are written to a temporary file and renamed into place, so an interrupted write never leaves a truncated scene or PNG.
 - `rylvo assets` without a subcommand reported "missing scene path".
 - Non-numeric one-shot arguments reported a raw JSON parser error.

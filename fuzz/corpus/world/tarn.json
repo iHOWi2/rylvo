@@ -1,0 +1,15 @@
+{
+  "camera": [-3, 5.4, -12],
+  "yaw": 161,
+  "fov": 30,
+  "daylight": 1,
+  "sun": 0.83,
+  "seed": 41,
+  "entities": {
+    "headland": {"kind":"woodland", "position":[-14,0,20], "scale":21},
+    "ridge": {"kind":"woodland", "position":[-21,0,31], "scale":24},
+    "far": {"kind":"woodland", "position":[1,0,39], "scale":14},
+    "bank": {"kind":"woodland", "position":[34,0,11], "scale":11},
+    "outcrop": {"kind":"rock", "position":[-3,0,9], "scale":1.4}
+  }
+}
