@@ -287,6 +287,43 @@
       "additionalProperties": false,
       "properties": {
         "op": {
+          "const": "listen"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "file": {
+          "type": "string"
+        },
+        "id": {
+          "type": "string"
+        },
+        "save": {
+          "description": "WAV file for the scene mix",
+          "type": "string"
+        },
+        "seconds": {
+          "default": 2,
+          "maximum": 60,
+          "minimum": 0.1,
+          "type": "number"
+        },
+        "spectrogram": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object",
+      "title": "listen",
+      "description": "Listen: what a sound file, a sound entity, or the scene heard from the camera over the next seconds sounds like, in words (category, description) and numbers (loudness, attack, decay, brightness, noisiness, pitch, onsets, tempo), with the sources heard (level, side, distance). Optional spectrogram PNG for models that see images; save writes the mix as WAV.",
+      "required": [
+        "op"
+      ]
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
           "const": "look"
         },
         "tag": {
@@ -744,7 +781,7 @@
               "type": "object"
             },
             "kind": {
-              "description": "Built-in shape, effect for a particle emitter, or model for a glTF/GLB asset.",
+              "description": "Built-in shape, effect for a particle emitter, sound for a sound source, or model for a glTF/GLB asset.",
               "enum": [
                 "boat",
                 "box",
@@ -754,6 +791,7 @@
                 "rock",
                 "tower",
                 "woodland",
+                "sound",
                 "model"
               ]
             },
@@ -875,6 +913,303 @@
               "maximum": 100,
               "minimum": 0.01,
               "type": "number"
+            },
+            "sound": {
+              "additionalProperties": false,
+              "description": "Kind sound only: a sound source heard from the camera (volume falls with distance, panned left/right). Give file or synth.",
+              "properties": {
+                "end": {
+                  "description": "Scene seconds when it stops",
+                  "maximum": 86400,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "file": {
+                  "description": "WAV, MP3, FLAC or OGG Vorbis, relative to the scene (up to 10 minutes)",
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "loop": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "pitch": {
+                  "default": 1,
+                  "description": "Playback speed and pitch",
+                  "maximum": 4,
+                  "minimum": 0.25,
+                  "type": "number"
+                },
+                "range": {
+                  "default": 50,
+                  "description": "Metres where it fades out",
+                  "maximum": 10000,
+                  "minimum": 1,
+                  "type": "number"
+                },
+                "spatial": {
+                  "default": true,
+                  "description": "false: heard everywhere at full volume (music, ambience)",
+                  "type": "boolean"
+                },
+                "start": {
+                  "default": 0,
+                  "description": "Scene seconds when it starts",
+                  "maximum": 86400,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "synth": {
+                  "additionalProperties": false,
+                  "description": "A synthesized sound: a preset, your own layers (which replace the preset's), or both with global controls.",
+                  "properties": {
+                    "echo": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "delay": {
+                          "default": 0.25,
+                          "description": "Seconds",
+                          "maximum": 2,
+                          "minimum": 0.01,
+                          "type": "number"
+                        },
+                        "feedback": {
+                          "default": 0.4,
+                          "maximum": 0.95,
+                          "minimum": 0,
+                          "type": "number"
+                        },
+                        "mix": {
+                          "default": 0.35,
+                          "maximum": 1,
+                          "minimum": 0,
+                          "type": "number"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "layers": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "attack": {
+                            "default": 0.005,
+                            "maximum": 10,
+                            "minimum": 0,
+                            "type": "number"
+                          },
+                          "curve": {
+                            "default": "exponential",
+                            "enum": [
+                              "linear",
+                              "exponential"
+                            ]
+                          },
+                          "decay": {
+                            "default": 0,
+                            "maximum": 10,
+                            "minimum": 0,
+                            "type": "number"
+                          },
+                          "duration": {
+                            "default": 0.5,
+                            "description": "Seconds held (before release)",
+                            "maximum": 30,
+                            "minimum": 0.001,
+                            "type": "number"
+                          },
+                          "duty": {
+                            "default": 0.5,
+                            "description": "Square wave duty cycle",
+                            "maximum": 0.95,
+                            "minimum": 0.05,
+                            "type": "number"
+                          },
+                          "filter": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "cutoff": {
+                                "default": 1000,
+                                "description": "Hz",
+                                "maximum": 20000,
+                                "minimum": 20,
+                                "type": "number"
+                              },
+                              "cutoff_end": {
+                                "description": "Hz at the end (a filter sweep)",
+                                "maximum": 20000,
+                                "minimum": 20,
+                                "type": "number"
+                              },
+                              "resonance": {
+                                "default": 0.707,
+                                "maximum": 20,
+                                "minimum": 0.3,
+                                "type": "number"
+                              },
+                              "type": {
+                                "enum": [
+                                  "lowpass",
+                                  "highpass",
+                                  "bandpass"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "type"
+                            ],
+                            "type": "object"
+                          },
+                          "frequency": {
+                            "default": 440,
+                            "description": "Hz at the start",
+                            "maximum": 20000,
+                            "minimum": 20,
+                            "type": "number"
+                          },
+                          "frequency_end": {
+                            "description": "Hz at the end (a sweep); default: no sweep",
+                            "maximum": 20000,
+                            "minimum": 20,
+                            "type": "number"
+                          },
+                          "release": {
+                            "default": 0.05,
+                            "maximum": 10,
+                            "minimum": 0,
+                            "type": "number"
+                          },
+                          "start": {
+                            "default": 0,
+                            "description": "Seconds into the sound",
+                            "maximum": 30,
+                            "minimum": 0,
+                            "type": "number"
+                          },
+                          "sustain": {
+                            "default": 1,
+                            "maximum": 1,
+                            "minimum": 0,
+                            "type": "number"
+                          },
+                          "tremolo": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "depth": {
+                                "default": 0.5,
+                                "maximum": 1,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "rate": {
+                                "default": 5,
+                                "description": "Hz",
+                                "maximum": 40,
+                                "minimum": 0,
+                                "type": "number"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "vibrato": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "depth": {
+                                "default": 0.5,
+                                "description": "Semitones",
+                                "maximum": 24,
+                                "minimum": 0,
+                                "type": "number"
+                              },
+                              "rate": {
+                                "default": 5,
+                                "description": "Hz",
+                                "maximum": 40,
+                                "minimum": 0,
+                                "type": "number"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "volume": {
+                            "default": 1,
+                            "maximum": 2,
+                            "minimum": 0,
+                            "type": "number"
+                          },
+                          "wave": {
+                            "default": "sine",
+                            "enum": [
+                              "sine",
+                              "square",
+                              "saw",
+                              "triangle",
+                              "noise"
+                            ]
+                          }
+                        },
+                        "type": "object"
+                      },
+                      "maxItems": 16,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    "preset": {
+                      "enum": [
+                        "alarm",
+                        "beep",
+                        "click",
+                        "coin",
+                        "engine",
+                        "explosion",
+                        "footstep",
+                        "hit",
+                        "jump",
+                        "laser",
+                        "powerup",
+                        "rain",
+                        "splash",
+                        "thunder",
+                        "wind"
+                      ]
+                    },
+                    "seed": {
+                      "description": "Noise seed",
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "stretch": {
+                      "default": 1,
+                      "description": "Time scale for every layer",
+                      "maximum": 4,
+                      "minimum": 0.25,
+                      "type": "number"
+                    },
+                    "tune": {
+                      "default": 0,
+                      "description": "Semitones for every layer",
+                      "maximum": 48,
+                      "minimum": -48,
+                      "type": "number"
+                    },
+                    "volume": {
+                      "default": 1,
+                      "maximum": 4,
+                      "minimum": 0,
+                      "type": "number"
+                    }
+                  },
+                  "type": "object"
+                },
+                "volume": {
+                  "default": 1,
+                  "maximum": 4,
+                  "minimum": 0,
+                  "type": "number"
+                }
+              },
+              "type": "object"
             },
             "tags": {
               "description": "Free labels; query can filter by tag.",
@@ -1101,6 +1436,11 @@
         },
         "tag": {
           "description": "Echoed in the reply."
+        },
+        "audio": {
+          "default": true,
+          "description": "Mix the sound sources heard from the camera into the video (AAC, or Opus for WebM) or audio.wav beside PNG frames.",
+          "type": "boolean"
         },
         "bit_depth": {
           "description": "10-bit for h265, av1 and vp9; prores is always 10-bit.",

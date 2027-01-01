@@ -5,6 +5,7 @@ Python 3.9+, standard library only. Sources:
   ambientcg  PBR materials (CC0)                             no account
   khronos    glTF sample models (per-model licenses)         no account
   sketchfab  downloadable CC0 / CC-BY / CC-BY-SA models      SKETCHFAB_TOKEN
+  freesound  CC0 / CC-BY sounds                             FREESOUND_TOKEN
 Kenney packs (CC0) are not downloaded automatically (kenney.nl opts out of automated
 access); download a pack yourself and add it with "import".
 
@@ -26,12 +27,14 @@ from urllib.parse import quote, urlsplit
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-AGENT = 'Rylvo/0.14 (https://github.com/iHOWi2/rylvo; 3D asset browser)'
+AGENT = 'Rylvo/0.15 (https://github.com/iHOWi2/rylvo; 3D asset browser)'
 HOSTS = ('api.polyhaven.com', 'dl.polyhaven.org', 'ambientcg.com', 'acg-download.struffelproductions.com',
-         'raw.githubusercontent.com', 'api.sketchfab.com')
+         'raw.githubusercontent.com', 'api.sketchfab.com', 'freesound.org', 'cdn.freesound.org')
 KHRONOS = 'https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/'
-TYPES = ('model', 'material', 'hdri')
-SOURCES = {'model': ('polyhaven', 'khronos'), 'material': ('polyhaven', 'ambientcg'), 'hdri': ('polyhaven',)}
+TYPES = ('model', 'material', 'hdri', 'sound')
+SOURCES = {'model': ('polyhaven', 'khronos'), 'material': ('polyhaven', 'ambientcg'), 'hdri': ('polyhaven',),
+           'sound': ('freesound',)}
+AUDIO = ('.wav', '.mp3', '.ogg', '.flac')
 OPEN_LICENSES = {'cc0': 'CC0', 'by': 'CC-BY-4.0', 'by-sa': 'CC-BY-SA-4.0'}
 
 
@@ -200,8 +203,40 @@ def search_sketchfab(query, kind):
     return hits, False
 
 
+def freesound_token():
+    token = os.getenv('FREESOUND_TOKEN') or os.getenv('RYLVO_FREESOUND_TOKEN')
+    if not token:
+        raise ValueError('Freesound needs a free API key: set FREESOUND_TOKEN '
+                         '(freesound.org > Settings > API credentials)')
+    return token
+
+
+def freesound_license(url):
+    url = url or ''
+    if 'publicdomain/zero' in url:
+        return 'CC0'
+    match = re.search(r'/licenses/by/(\d\.\d)', url)
+    return f'CC-BY-{match.group(1)}' if match else None
+
+
+def search_freesound(query, kind):
+    token = freesound_token()
+    data = get_json('https://freesound.org/apiv2/search/text/?page_size=50&fields=id,name,username,license,'
+                    'duration,tags&filter=' + quote('license:("Creative Commons 0" OR "Attribution")') +
+                    '&query=' + quote(query) + '&token=' + quote(token))
+    hits = []
+    for item in data.get('results', []):
+        license_id = freesound_license(item.get('license'))
+        if license_id:
+            hits.append(dict(id=f"freesound:{item['id']}", name=item['name'], type='sound', source='freesound',
+                             license=license_id, authors=[item.get('username', '')],
+                             seconds=item.get('duration'), tags=item.get('tags', [])[:8],
+                             page=f"https://freesound.org/people/{item.get('username', '')}/sounds/{item['id']}/"))
+    return hits, False
+
+
 SEARCH = {'polyhaven': search_polyhaven, 'ambientcg': search_ambientcg, 'khronos': search_khronos,
-          'sketchfab': search_sketchfab}
+          'sketchfab': search_sketchfab, 'freesound': search_freesound}
 
 
 def options(args, names, positional):
@@ -229,7 +264,7 @@ def search(*args):
     opt = options(args, ('type', 'source', 'limit'), ('query', 'limit'))
     query, kind = opt.get('query', ''), opt.get('type', 'model')
     if kind not in TYPES:
-        raise ValueError('--type: expected model, material or hdri')
+        raise ValueError('--type: expected model, material, hdri or sound')
     limit = int(opt.get('limit', 20))
     if not 1 <= limit <= 100:
         raise ValueError('--limit: expected 1 to 100')
@@ -459,8 +494,32 @@ def fetch_sketchfab(uid, folder, resolution):
     return dest, manifest, False
 
 
+def fetch_freesound(key, folder, resolution):
+    if not re.fullmatch('[0-9]+', key):
+        raise ValueError('expected a numeric Freesound sound id')
+    dest = folder / f'freesound-{key}'
+    if dest.exists():
+        return dest, verified(dest), True
+    token = freesound_token()
+    info = get_json(f'https://freesound.org/apiv2/sounds/{key}/?fields=id,name,username,license,previews'
+                    '&token=' + quote(token))
+    license_id = freesound_license(info.get('license'))
+    if not license_id:
+        raise ValueError('license ' + str(info.get('license')) + ' is not allowed; only CC0 and CC-BY sounds '
+                         'are fetched')
+    preview = (info.get('previews') or {}).get('preview-hq-mp3')
+    if not preview:
+        raise ValueError('no MP3 preview offered for this sound')
+    data = request(preview, 64 << 20)  # The token is never sent to the file host
+    manifest = dict(id='freesound:' + key, type='sound', name=info.get('name', key), provider='Freesound',
+                    license=license_id, authors=[info.get('username', '')],
+                    page=f"https://freesound.org/people/{info.get('username', '')}/sounds/{key}/", file='sound.mp3')
+    stage_package(dest, {'sound.mp3': data}, manifest)
+    return dest, manifest, False
+
+
 FETCH = {'polyhaven': fetch_polyhaven, 'ambientcg': fetch_ambientcg, 'khronos': fetch_khronos,
-         'sketchfab': fetch_sketchfab}
+         'sketchfab': fetch_sketchfab, 'freesound': fetch_freesound}
 
 
 def fetch(*args):
@@ -492,6 +551,8 @@ def usage(kind, file):
         return {'entity': {'kind': 'model', 'asset': 'builtin:cube', 'material': file}}
     if kind == 'hdri':
         return {'sky': {'hdri': file}}
+    if kind == 'sound':
+        return {'entity': {'kind': 'sound', 'position': [0, 0, 0], 'sound': {'file': file}}}
     return {'entity': {'kind': 'model', 'asset': file}}
 
 
@@ -519,15 +580,16 @@ def import_pack(*args):
         raise ValueError('give --author for this pack')
     name = opt.get('name') or re.sub(r'[^a-z0-9]+', '-', source.stem.casefold()).strip('-')
     page = opt.get('page') or ('https://kenney.nl/assets/' + re.sub(r'^kenney-', '', name) if kenney else '')
-    models = unzip(data, lambda n: n if n.lower().endswith(('.glb', '.gltf', '.bin', '.png', '.jpg'))
+    models = unzip(data, lambda n: n if n.lower().endswith(('.glb', '.gltf', '.bin', '.png', '.jpg') + AUDIO)
                    and re.fullmatch(r'[A-Za-z0-9_ .\-/()+,]+', n) else None)
     glbs = sorted(n for n in models if n.lower().endswith(('.glb', '.gltf')))
+    sounds = sorted(n for n in models if n.lower().endswith(AUDIO))
     # Prefer the GLB folder of packs that ship several formats.
     preferred = [n for n in glbs if 'glb' in n.casefold().rsplit('/', 1)[0]] or glbs
-    if not preferred:
-        raise ValueError('the pack has no glTF/GLB models')
-    if len(preferred) > 2000:
-        raise ValueError('the pack has too many models')
+    if not preferred and not sounds:
+        raise ValueError('the pack has no glTF/GLB models or sounds')
+    if len(preferred) > 2000 or len(sounds) > 4000:
+        raise ValueError('the pack has too many files')
     folder = Path(opt.get('folder', 'assets'))
     dest = folder / f'pack-{name}'
     if dest.exists():
@@ -536,12 +598,12 @@ def import_pack(*args):
     files = {n: d for n, d in models.items() if (n.rsplit('/', 1)[0] if '/' in n else '') in roots or
              not n.lower().endswith(('.glb', '.gltf'))}
     manifest = dict(id='pack:' + name, type='pack', name=name, provider='Kenney' if kenney else author,
-                    license=license_id, authors=[author], page=page, file=preferred[0],
-                    models=preferred)
+                    license=license_id, authors=[author], page=page, file=(preferred or sounds)[0],
+                    models=preferred, sounds=sounds)
     stage_package(dest, files, manifest)
     credits(str(folder))
     return dict(id=manifest['id'], folder=dest.as_posix(), license=license_id, authors=[author],
-                models=[(dest / n).as_posix() for n in preferred])
+                models=[(dest / n).as_posix() for n in preferred], sounds=[(dest / n).as_posix() for n in sounds])
 
 
 def credits(folder='assets'):

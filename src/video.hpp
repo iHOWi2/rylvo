@@ -27,11 +27,13 @@ public:
           const VideoFormat &format);
   ~Encoder();
   void write(const std::vector<unsigned char> &rgba); // Bottom row first
-  void finish();         // Commit: waits for ffmpeg, then replaces the target
+  // Commit: waits for ffmpeg, adds the audio track if given (a WAV file), then replaces the
+  // target.
+  void finish(const std::filesystem::path &audio = {});
   void abort() noexcept; // Discard this attempt; the target is left as it was
 
 private:
-  void stop(bool commit);
+  void stop(bool commit, const std::filesystem::path &audio = {});
   struct Impl;
   std::unique_ptr<Impl> impl;
 };

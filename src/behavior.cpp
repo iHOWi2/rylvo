@@ -19,12 +19,12 @@ std::string text(const Json &v, const std::string &path) {
     bad(path, "expected a non-empty string");
   return v.get<std::string>();
 }
-const std::vector<std::string> verbs = {"patch", "impulse", "velocity", "color",  "tag",
-                                        "meta",  "remove",  "spawn",    "effect", "clip"};
+const std::vector<std::string> verbs = {"patch",  "impulse", "velocity", "color", "tag",  "meta",
+                                        "remove", "spawn",   "effect",   "clip",  "sound"};
 void checkAction(const Json &a, const std::string &path) {
   if (!a.is_object() || a.size() != 1)
     bad(path, "expected an object with one action: patch, impulse, velocity, color, tag, meta, "
-              "remove, spawn, effect or clip");
+              "remove, spawn, effect, sound or clip");
   auto first = a.begin();
   const std::string verb = first.key();
   const Json &v = first.value();
@@ -70,7 +70,7 @@ void checkAction(const Json &a, const std::string &path) {
     fields({"id", "entity"}, {"id", "entity"});
     if (!v["entity"].is_object())
       bad(at + ".entity", "expected an entity object");
-  } else if (verb == "effect") {
+  } else if (verb == "effect" || verb == "sound") {
     fields({"id", "duration"}, {"id"});
     if (v.contains("duration") &&
         (!v["duration"].is_number() || v["duration"] <= 0 || v["duration"] > 86400))
@@ -353,6 +353,17 @@ Json World::fire() {
             else
               fx.erase("end");
             patchWith({{"entities", {{v["id"].get<std::string>(), {{"effect", fx}}}}}});
+          } else if (verb == "sound") {
+            auto &e = target();
+            if (!e.sound)
+              throw Error("invalid_field", "not a sound entity");
+            Json sound = e.sound->source;
+            sound["start"] = now;
+            if (v.contains("duration"))
+              sound["end"] = now + v["duration"].get<double>();
+            else
+              sound.erase("end");
+            patchWith({{"entities", {{v["id"].get<std::string>(), {{"sound", sound}}}}}});
           } else if (verb == "clip") {
             target();
             Json clip = {{"name", v["name"]}, {"start", now}};

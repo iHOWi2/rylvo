@@ -115,4 +115,5 @@ bool inView(const World &world, Vec center, Vec extent, float aspect, float foca
             float &depth);
 // PNG bytes of RGBA rows; bottomUp flips them.
 std::vector<unsigned char> encodePng(int w, int h, const unsigned char *rgba, bool bottomUp);
+std::string base64(const std::vector<unsigned char> &bytes);
 } // namespace rylvo

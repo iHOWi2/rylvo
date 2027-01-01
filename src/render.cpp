@@ -396,7 +396,6 @@ void Renderer::frame(const World &world, int w, int h, double seconds, bool move
   checkGL("frame");
   lastTick = world.tick;
 }
-namespace {
 std::string base64(const std::vector<unsigned char> &bytes) {
   static const char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
   std::string out;
@@ -411,7 +410,6 @@ std::string base64(const std::vector<unsigned char> &bytes) {
   }
   return out;
 }
-} // namespace
 int Renderer::drawParticles(const World &world, float aspect, float focal, float flip) {
   static std::vector<Particle> list;
   particles(world, clock, list);

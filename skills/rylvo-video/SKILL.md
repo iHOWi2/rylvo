@@ -33,6 +33,8 @@ CLI: `rylvo record scene.json shot.mp4 6 1920 1080 60`.
 
 Grade the look first with the scene `grade` (skill rylvo-grading); recordings use it on every frame.
 
+Sound sources heard from the camera are mixed into the video automatically (skill rylvo-audio); `"audio": false` records silence.
+
 A failed recording never touches an existing file; a PNG folder is replaced by the new take only when it completes.
 
 Errors: `unavailable` means ffmpeg is missing (use `codec: "png"` or install ffmpeg); `encoder_failed` carries ffmpeg's message; `limit` means the size or GPU limit was exceeded.

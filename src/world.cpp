@@ -1,5 +1,6 @@
 #include "world.hpp"
 #include "material.hpp"
+#include "audio.hpp"
 #include "model.hpp"
 #include <algorithm>
 #include <cstdio>
@@ -10,6 +11,7 @@ namespace rylvo {
 namespace fs = std::filesystem;
 Json catalog() {
   return {{"effect", "particle effect: smoke, steam, fire, sparks, splash, dust, fountain"},
+          {"sound", "sound source: an audio file or synthesized sound, heard from the camera"},
           {"pine", "billboard tree"},
           {"rock", "stone"},
           {"boat", "rowboat"},
@@ -309,7 +311,7 @@ Entity entity(const Json &j, const std::string &path) {
       bad(join(path, "kind"), "unknown kind '" + kind + "'; expected one of " + kinds());
     fields(j,
            {"kind", "position", "velocity", "scale", "color", "rotation", "angular_velocity",
-            "body", "tags", "meta", "effect", "variant", "parent"},
+            "body", "tags", "meta", "effect", "variant", "parent", "sound"},
            path);
   }
   auto rotation = optional(j, "rotation");
@@ -324,6 +326,7 @@ Entity entity(const Json &j, const std::string &path) {
            vec(j, "angular_velocity", {}, -100, 100, path),
            body(j, path),
            false,
+           {},
            {},
            {},
            {},
@@ -369,6 +372,9 @@ Entity entity(const Json &j, const std::string &path) {
     }
   }
   e.effect = effect(j, kind, path);
+  e.sound = parseSound(j, kind, path);
+  if (e.sound && e.body)
+    bad(join(path, "body"), "sounds are not solid and cannot have a body");
   if (e.effect && e.body)
     bad(join(path, "body"), "effects are not solid and cannot have a body");
   if (auto tags = optional(j, "tags")) {
@@ -805,6 +811,24 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
       at = w.entities.at(at).parent;
     }
   }
+  for (const auto &[id, e] : w.entities) {
+    if (!e.sound || w.sounds.contains(e.sound->key))
+      continue;
+    std::shared_ptr<const AudioClip> clip;
+    if (cache && cache->sounds.contains(e.sound->key))
+      clip = cache->sounds.at(e.sound->key);
+    else
+      try {
+        clip = e.sound->file.empty() ? synthesize(e.sound->synth, "entities." + id + ".sound.synth")
+                                     : loadAudio(folder / e.sound->file);
+      } catch (const Error &error) {
+        throw Error(error.code, "entities." + id + ".sound: " + error.what());
+      }
+    bytes += clip->bytes();
+    if (bytes > 256u << 20)
+      throw Error("limit", "entities." + id + ".sound: scene models and sounds exceed 256 MiB");
+    w.sounds.emplace(e.sound->key, std::move(clip));
+  }
   if (auto triggers = optional(j, "triggers"))
     parseTriggers(*triggers, w);
   if (auto grade = optional(j, "grade"))
@@ -924,6 +948,12 @@ Json World::snapshot(const fs::path &output) const {
     }
     if (e.effect)
       objects[id]["effect"] = e.effect->source;
+    if (e.sound) {
+      objects[id]["sound"] = e.sound->source;
+      if (!e.sound->file.empty() && !output.empty())
+        objects[id]["sound"]["file"] =
+            relocateMaterial(e.sound->source["file"], folder, fs::absolute(output).parent_path());
+    }
     if (!e.tags.empty())
       objects[id]["tags"] = e.tags;
     if (!e.meta.is_null())

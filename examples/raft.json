@@ -76,6 +76,37 @@
         "burst": 60,
         "start": 1000
       }
+    },
+    "ambience": {
+      "kind": "sound",
+      "position": [
+        0,
+        0,
+        0
+      ],
+      "sound": {
+        "synth": {
+          "preset": "wind"
+        },
+        "loop": true,
+        "spatial": false,
+        "volume": 0.3
+      }
+    },
+    "ding": {
+      "kind": "sound",
+      "position": [
+        0,
+        2.2,
+        0
+      ],
+      "parent": "raft",
+      "sound": {
+        "synth": {
+          "preset": "coin"
+        },
+        "start": 1000
+      }
     }
   },
   "animation": {
@@ -134,6 +165,11 @@
         {
           "effect": {
             "id": "sparks"
+          }
+        },
+        {
+          "sound": {
+            "id": "ding"
           }
         },
         {

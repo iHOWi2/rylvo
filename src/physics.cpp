@@ -260,8 +260,8 @@ struct Physics::Impl {
       }
     }
     for (const auto &[id, e] : world.entities) {
-      if (e.effect)
-        continue; // Particles are not solid.
+      if (e.effect || e.sound)
+        continue; // Particles and sounds are not solid.
       bool dynamic = bool(e.body), kinematic = !dynamic && e.moving();
       auto shape = this->shape(world, id, e, dynamic);
       auto q = e.orientation();
@@ -333,7 +333,7 @@ Json Physics::step(World &world, int frames) {
   std::map<std::string, Quat> turns;
   std::vector<std::string> children; // Attached movers, parents first
   for (const auto &[id, e] : world.entities)
-    if (!e.body && !e.effect && e.moving()) {
+    if (!e.body && !e.effect && !e.sound && e.moving()) {
       paths[id] = e.position;
       turns[id] = e.orientation();
     }

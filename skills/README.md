@@ -9,6 +9,7 @@ Short, task-focused instructions for AI agents, in the [Agent Skills](https://do
 | [rylvo-physics](rylvo-physics/SKILL.md) | Bodies, buoyancy, contacts, determinism |
 | [rylvo-camera-animation](rylvo-camera-animation/SKILL.md) | Pitch, roll, look_at, follow, keyframe tracks |
 | [rylvo-behaviors](rylvo-behaviors/SKILL.md) | Attached entities, trigger zones and actions, wind on bodies |
+| [rylvo-audio](rylvo-audio/SKILL.md) | Sound sources, synthesizer, listen, sound tracks, Freesound |
 | [rylvo-effects](rylvo-effects/SKILL.md) | Smoke, fire, sparks, splashes, rain, snow, fog, wind, waves |
 | [rylvo-video](rylvo-video/SKILL.md) | record: codecs, sizes, quality, workflow |
 | [rylvo-grading](rylvo-grading/SKILL.md) | Colour grading, lens effects, LUTs, presets, keyed grades |

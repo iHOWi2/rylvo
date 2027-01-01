@@ -20,6 +20,10 @@ header(stb_image.h nothings/stb/6b5799bae8a1fe3792691ef4b72ae26434c3e799/stb_ima
   dfc2aadda6295f67f677587773f25e5bf8c8ad427ed0db7c518525c91e72e020)
 header(stb_image_write.h nothings/stb/6b5799bae8a1fe3792691ef4b72ae26434c3e799/stb_image_write.h
   5d89edc8bffd848f3e138b2a1dbec67aadbed591894bde16ade7c83dc233af9b)
+header(miniaudio.h mackron/miniaudio/0.11.22/miniaudio.h
+  9019743287e443c55e5737a7297f38e5e358561701d6db2d905afb114390c410)
+header(stb_vorbis.c nothings/stb/6b5799bae8a1fe3792691ef4b72ae26434c3e799/stb_vorbis.c
+  97a8febc738e6a29fafc8d8bc557c7f17ad3db7ba6544485f59395cc6008b764)
 header(glad/gl.h glfw/glfw/3.4/deps/glad/gl.h
   372d175f3d334c59357828f01893fb140605ded6a285bf2977dcb0b9ee3b39ea)
 if(ANDROID)

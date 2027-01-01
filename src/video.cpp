@@ -308,9 +308,67 @@ void Encoder::write(const std::vector<unsigned char> &rgba) {
   }
 }
 
-void Encoder::finish() { stop(true); }
+void Encoder::finish(const fs::path &audio) { stop(true, audio); }
 
-void Encoder::stop(bool commit) {
+namespace {
+// Runs ffmpeg to completion (no shell, no stdin); stderr goes to log. Returns the exit code.
+int run(std::vector<std::string> args, const fs::path &log) {
+#ifdef _WIN32
+  std::wstring command;
+  for (const auto &arg : args) {
+    if (arg.find('"') != std::string::npos)
+      invalid("file: unexpected quote in path");
+    command += (command.empty() ? L"\"" : L" \"") + fs::path(arg).wstring() + L"\"";
+  }
+  SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
+  HANDLE out = CreateFileW(log.wstring().c_str(), GENERIC_WRITE, FILE_SHARE_READ, &inherit,
+                           CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  HANDLE null =
+      CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                  &inherit, OPEN_EXISTING, 0, nullptr);
+  STARTUPINFOW startup{};
+  startup.cb = sizeof(startup);
+  startup.dwFlags = STARTF_USESTDHANDLES;
+  startup.hStdInput = null;
+  startup.hStdOutput = null;
+  startup.hStdError = out;
+  PROCESS_INFORMATION info{};
+  BOOL started = CreateProcessW(nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
+                                nullptr, nullptr, &startup, &info);
+  CloseHandle(out);
+  CloseHandle(null);
+  if (!started)
+    return 9009;
+  CloseHandle(info.hThread);
+  WaitForSingleObject(info.hProcess, INFINITE);
+  DWORD code = 1;
+  GetExitCodeProcess(info.hProcess, &code);
+  CloseHandle(info.hProcess);
+  return int(code);
+#else
+  posix_spawn_file_actions_t actions;
+  posix_spawn_file_actions_init(&actions);
+  posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0);
+  posix_spawn_file_actions_addopen(&actions, 1, "/dev/null", O_WRONLY, 0);
+  posix_spawn_file_actions_addopen(&actions, 2, log.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0600);
+  std::vector<char *> argv;
+  for (auto &arg : args)
+    argv.push_back(arg.data());
+  argv.push_back(nullptr);
+  pid_t pid = -1;
+  int error = posix_spawnp(&pid, argv[0], &actions, nullptr, argv.data(), environ);
+  posix_spawn_file_actions_destroy(&actions);
+  if (error)
+    return 127;
+  int status = 0;
+  while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+  }
+  return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+#endif
+}
+} // namespace
+
+void Encoder::stop(bool commit, const fs::path &audio) {
   auto &s = *impl;
   if (s.done)
     return;
@@ -342,6 +400,36 @@ void Encoder::stop(bool commit) {
   if (!commit) {
     fs::remove(s.temporary, ignore);
     return;
+  }
+  if (!audio.empty()) { // Second pass: copy the video stream and add the sound track
+    auto muxed = s.temporary;
+    muxed.replace_extension(".rylvo-mux-" + std::to_string(std::rand()) +
+                            s.file.extension().string());
+    auto extension = s.file.extension().string();
+    std::transform(extension.begin(), extension.end(), extension.begin(),
+                   [](unsigned char c) { return char(std::tolower(c)); });
+    bool webm = extension == ".webm";
+    int code = run({ffmpeg(),      "-hide_banner",
+                    "-loglevel",   "error",
+                    "-nostdin",    "-y",
+                    "-i",          s.temporary.string(),
+                    "-i",          audio.string(),
+                    "-map",        "0:v",
+                    "-map",        "1:a",
+                    "-c:v",        "copy",
+                    "-c:a",        webm ? "libopus" : "aac",
+                    "-b:a",        webm ? "160k" : "192k",
+                    muxed.string()},
+                   s.log);
+    fs::remove(s.temporary, ignore);
+    if (code != 0) {
+      auto message = "ffmpeg could not add the sound track: " + tail(s.log);
+      fs::remove(muxed, ignore);
+      fs::remove(s.log, ignore);
+      throw Error("encoder_failed", message);
+    }
+    fs::remove(s.log, ignore);
+    s.temporary = muxed;
   }
   std::error_code error;
   fs::rename(s.temporary, s.file, error);

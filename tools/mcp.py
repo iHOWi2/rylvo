@@ -31,7 +31,8 @@ with follow, and add keyframes under "animation" (camera, environment, entities)
 "effect" emit smoke, fire, steam, sparks or splashes; "weather" adds rain, snow, fog, wind and waves.
 asset_search and asset_fetch bring in free models, PBR materials (an entity's "material", for example on
 asset "builtin:cube" or "builtin:plane") and HDRI skies ("sky": {"hdri": ...}); credits go to CREDITS.md.
-"parent" attaches entities to others; "triggers" run actions when entities enter zones; "grade" colour-grades frames."""
+"parent" attaches entities to others; "triggers" run actions when entities enter zones; "grade" colour-grades frames.
+Kind "sound" entities play files or synthesized sounds; "listen" describes what a sound or the scene sounds like."""
 
 
 def log(*parts):
@@ -62,15 +63,16 @@ class Engine:
 ASSET_TOOLS = [
     {'name': 'asset_search', 'description': 'Search free asset libraries: models (Poly Haven, Khronos samples; '
      'Sketchfab CC0/CC-BY with source sketchfab), PBR materials (Poly Haven, ambientCG) and HDRI skies '
-     '(Poly Haven). Returns ids for asset_fetch with license and author.',
+     '(Poly Haven), and sounds (Freesound CC0/CC-BY, needs FREESOUND_TOKEN). Returns ids for asset_fetch '
+     'with license and author.',
      'inputSchema': {'type': 'object', 'properties': {
-         'query': {'type': 'string'}, 'type': {'enum': ['model', 'material', 'hdri'], 'default': 'model'},
-         'source': {'enum': ['polyhaven', 'ambientcg', 'khronos', 'sketchfab']},
+         'query': {'type': 'string'}, 'type': {'enum': ['model', 'material', 'hdri', 'sound'], 'default': 'model'},
+         'source': {'enum': ['polyhaven', 'ambientcg', 'khronos', 'sketchfab', 'freesound']},
          'limit': {'type': 'integer', 'minimum': 1, 'maximum': 100, 'default': 20}}},
      'annotations': {'readOnlyHint': True, 'openWorldHint': True}},
     {'name': 'asset_fetch', 'description': 'Download an asset by id (polyhaven:x, ambientcg:x, khronos:x, '
-     'sketchfab:uid) into a folder under the scene, record its credits in CREDITS.md, and return the file '
-     'path to use: a model asset, a material for an entity\'s "material", or an HDRI for the scene "sky". '
+     'sketchfab:uid, freesound:id) into a folder under the scene, record its credits in CREDITS.md, and return the file '
+     'path to use: a model asset, a material for an entity\'s "material", an HDRI for the scene "sky", or a sound file for a kind sound entity. '
      'Use it with patch or place.',
      'inputSchema': {'type': 'object', 'required': ['id'], 'properties': {
          'id': {'type': 'string'}, 'resolution': {'enum': ['1k', '2k', '4k'], 'default': '1k'},
