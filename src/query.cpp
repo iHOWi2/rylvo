@@ -96,8 +96,10 @@ void Spatial::sync(const World &world) {
   std::erase_if(bodies, [&](const auto &item) { return !world.entities.contains(item.first); });
   for (const auto &[id, e] : world.entities) {
     auto found = bodies.find(id);
+    double now = world.tick / 60.0;
     if (found != bodies.end() && !reseed && !placementChanged(found->second.entity, e) &&
-        (!found->second.cards || found->second.yaw == world.yaw))
+        (!found->second.cards || found->second.yaw == world.yaw) &&
+        (e.clips.empty() || found->second.time == now))
       continue;
     Body body;
     body.entity = e;
@@ -105,8 +107,16 @@ void Spatial::sync(const World &world) {
     if (e.kind == "model") {
       const auto &model = *world.models.at(e.asset);
       auto q = e.orientation();
+      std::vector<Vec> posed; // Animated models are measured in their current pose.
+      if (model.skinned() && !e.clips.empty()) {
+        std::vector<Mat4> palette;
+        model.palette(model.layers(e.clips, now), palette);
+        model.pose(palette, posed);
+        body.time = now;
+      }
       auto place = [&](uint32_t index) {
-        return e.position + q.rotate(model.vertices[index].position * e.scale);
+        return e.position +
+               q.rotate((posed.empty() ? model.vertices[index].position : posed[index]) * e.scale);
       };
       for (const auto &part : model.parts)
         for (int i = part.first; i + 2 < part.first + part.count; i += 3)

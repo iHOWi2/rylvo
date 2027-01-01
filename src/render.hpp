@@ -1,6 +1,7 @@
 #pragma once
 #include "world.hpp"
 #include "context.hpp"
+#include "model.hpp"
 #include <vector>
 
 namespace rylvo {
@@ -38,12 +39,16 @@ class Renderer {
       Quat rotation;
     };
     std::vector<Instance> visible;
+    std::vector<const std::vector<Mat4> *> poses; // Joint palettes of visible skinned instances
+    GLuint joints{};
     ~ModelBatch();
     void upload(std::shared_ptr<const Model> data);
-    void draw(GLuint program, bool depth);
+    void draw(GLuint program, bool depth, GLuint palette);
   };
   std::map<std::string, ModelBatch> models;
-  GLuint modelProgram{}, modelShadow{};
+  GLuint modelProgram{}, modelShadow{}, paletteTexture{};
+  float clock = 0; // Seconds of the frame being drawn, for skinned models
+  std::map<std::string, std::pair<float, std::vector<Mat4>>> poseCache;
   bool movingModels{};
   int modelTriangles{}, modelDraws{}, modelInstances{};
   void syncModels(const World &world);

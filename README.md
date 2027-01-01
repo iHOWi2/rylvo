@@ -12,7 +12,7 @@ Explore [Tarn](examples/tarn.json), a daylight alpine lake, [Cove](examples/cove
 
 ![Cove, rendered on Android with Rylvo](assets/cove.svg)
 
-Rylvo 0.7 adds a cinematic camera (pitch, roll, look-at, follow) and keyframe animation; 0.6 records videos up to 8K and 240 fps (see [Video](docs/video.md)). Rylvo 0.5 added deterministic rigid-body physics: bodies fall, collide, tumble and float by their submerged volume (see [Physics](docs/protocol.md#physics)). This is still an early engine: there is no skeletal animation or Android app yet. The catalog is CLI-based, not a graphical store.
+Rylvo 0.8 plays skeletal and node animation from glTF files; 0.7 added a cinematic camera (pitch, roll, look-at, follow) and keyframe animation; 0.6 records videos up to 8K and 240 fps (see [Video](docs/video.md)). Rylvo 0.5 added deterministic rigid-body physics: bodies fall, collide, tumble and float by their submerged volume (see [Physics](docs/protocol.md#physics)). This is still an early engine: there is no Android app yet. The catalog is CLI-based, not a graphical store.
 
 ## Build
 

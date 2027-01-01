@@ -185,15 +185,30 @@ layout(location=2) in vec2 uv;
 layout(location=3) in vec4 placement;
 layout(location=4) in vec3 color;
 layout(location=5) in vec4 turn;
+layout(location=6) in vec4 joints;
+layout(location=7) in vec4 weights;
+uniform bool skinned;
+uniform highp sampler2D palette;
+mat4 bone(float j){
+  int row=int(j+.5);
+  return mat4(texelFetch(palette,ivec2(0,row),0),texelFetch(palette,ivec2(1,row),0),
+              texelFetch(palette,ivec2(2,row),0),texelFetch(palette,ivec2(3,row),0));
+}
 uniform float mirror,aspect;
 uniform vec2 rotation;
 out vec3 point,N,tint;
 out vec2 tex;
 void main(){
-  point=position*placement.w;
+  vec3 rest=position,axis=normal;
+  if(skinned){
+    mat4 m=bone(joints.x)*weights.x+bone(joints.y)*weights.y+bone(joints.z)*weights.z+bone(joints.w)*weights.w;
+    rest=(m*vec4(position,1.)).xyz;
+    axis=mat3(m)*normal;
+  }
+  point=rest*placement.w;
   point+=2.*cross(turn.xyz,cross(turn.xyz,point)+turn.w*point);
   point+=placement.xyz;
-  N=normal+2.*cross(turn.xyz,cross(turn.xyz,normal)+turn.w*normal);
+  N=axis+2.*cross(turn.xyz,cross(turn.xyz,axis)+turn.w*axis);
   tint=color;
   tex=uv;
   if(mirror==0.){

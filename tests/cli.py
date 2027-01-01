@@ -652,3 +652,99 @@ with tempfile.TemporaryDirectory() as tmp:
         assert body['mimeType'] == 'text/markdown' and body['text'].startswith('---')
         proc.stdin.close()
         assert proc.wait(timeout=10) == 0
+
+    # Skeletal animation: a generated two-joint rig checked against hand-computed poses.
+    def make_rig(path):
+        rings, pos, joints, weights, idx = [0, 1, 2], [], [], [], []
+        for y in rings:
+            for x, z in ((-.1, -.1), (.1, -.1), (.1, .1), (-.1, .1)):
+                pos += [x, y, z]; joints += [0 if y < 2 else 1, 0, 0, 0]; weights += [1, 0, 0, 0]
+        for r in range(2):
+            for k in range(4):
+                a, b = r * 4 + k, r * 4 + (k + 1) % 4
+                idx += [a, b, b + 4, a, b + 4, a + 4]
+        idx += [8, 9, 10, 8, 10, 11, 0, 2, 1, 0, 3, 2]
+        h = math.sqrt(0.5)
+        chunks = [struct.pack('<36f', *pos), struct.pack('<48H', *joints), struct.pack('<48f', *weights),
+                  struct.pack('<%dH' % len(idx), *idx),
+                  struct.pack('<32f', 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1, 1,0,0,0, 0,1,0,0, 0,0,1,0, 0,-1,0,1),
+                  struct.pack('<2f', 0, 1), struct.pack('<8f', 0, 0, 0, 1, 0, 0, h, h),
+                  struct.pack('<6f', 0, 0, 0, 0, 1, 0), struct.pack('<2f', 0, 0.5)]
+        blob, views = b'', []
+        for c in chunks:
+            views.append({'buffer': 0, 'byteOffset': len(blob), 'byteLength': len(c)})
+            blob += c + b'\0' * (-len(c) % 4)
+        accessors = [dict(bufferView=0, componentType=5126, count=12, type='VEC3', min=[-.1, 0, -.1], max=[.1, 2, .1]),
+                     dict(bufferView=1, componentType=5123, count=12, type='VEC4'),
+                     dict(bufferView=2, componentType=5126, count=12, type='VEC4'),
+                     dict(bufferView=3, componentType=5123, count=len(idx), type='SCALAR'),
+                     dict(bufferView=4, componentType=5126, count=2, type='MAT4'),
+                     dict(bufferView=5, componentType=5126, count=2, type='SCALAR', min=[0], max=[1]),
+                     dict(bufferView=6, componentType=5126, count=2, type='VEC4'),
+                     dict(bufferView=7, componentType=5126, count=2, type='VEC3'),
+                     dict(bufferView=8, componentType=5126, count=2, type='SCALAR', min=[0], max=[0.5])]
+        def clip(name, input, output, node, path, interpolation='LINEAR'):
+            return {'name': name, 'samplers': [{'input': input, 'output': output, 'interpolation': interpolation}],
+                    'channels': [{'sampler': 0, 'target': {'node': node, 'path': path}}]}
+        Path(path).write_text(json.dumps({
+            'asset': {'version': '2.0'}, 'scene': 0, 'scenes': [{'nodes': [0, 2]}],
+            'nodes': [{'name': 'root', 'children': [1]}, {'name': 'tip', 'translation': [0, 1, 0]},
+                      {'name': 'column', 'mesh': 0, 'skin': 0}],
+            'skins': [{'joints': [0, 1], 'inverseBindMatrices': 4}],
+            'meshes': [{'primitives': [{'attributes': {'POSITION': 0, 'JOINTS_0': 1, 'WEIGHTS_0': 2}, 'indices': 3}]}],
+            'animations': [clip('Bend', 5, 6, 1, 'rotation'), clip('Lift', 5, 7, 0, 'translation'),
+                           clip('Snap', 8, 6, 1, 'rotation', 'STEP')],
+            'accessors': accessors, 'bufferViews': views,
+            'buffers': [{'byteLength': len(blob), 'uri': 'data:application/octet-stream;base64,' +
+                         __import__('base64').b64encode(blob).decode()}]}))
+    make_rig(Path(tmp) / 'rig.gltf')
+    info = cli('assets', 'inspect', str(Path(tmp) / 'rig.gltf'))
+    assert info['animated'] and info['joints'] == 2
+    assert [(c['name'], c['duration']) for c in info['clips']] == [('Bend', 1), ('Lift', 1), ('Snap', 0.5)]
+    def rig_bounds(clips, tick):
+        rig_scene = Path(tmp) / 'rig.json'
+        entity = {'kind': 'model', 'asset': 'rig.gltf', 'position': [0, 0, 0]}
+        if clips:
+            entity['clips'] = clips
+        rig_scene.write_text(json.dumps({'camera': [0, 2, 8], 'landscape': False, 'tick': tick,
+                                         'entities': {'rig': entity}}))
+        global proc
+        with subprocess.Popen([exe, 'serve', str(rig_scene)], text=True, stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE) as proc:
+            found = request('query', center=[0, 0, 0], radius=1)['entities'][0]['bounds']
+            proc.stdin.close()
+            proc.wait(timeout=10)
+        return found['min'], found['max']
+    def close(a, b):
+        return all(abs(x - y) < 2e-3 for x, y in zip(a, b))
+    low, high = rig_bounds(None, 0)
+    assert close(low, [-0.1, 0, -0.1]) and close(high, [0.1, 2, 0.1])
+    c45 = math.sqrt(0.5)
+    low, high = rig_bounds([{'name': 'Bend'}], 30)  # 45 degrees about the tip joint
+    assert close([low[0], high[1]], [-0.1 * c45 - c45, 1 + 0.1 * c45 + c45]), (low, high)
+    low, high = rig_bounds([{'name': 'Bend', 'loop': False}], 60)  # 90 degrees, held
+    assert close([low[0], high[1]], [-1, 1.1]), (low, high)
+    low, _ = rig_bounds([{'name': 'Bend', 'speed': 2, 'loop': False}], 30)
+    assert abs(low[0] + 1) < 2e-3
+    assert close(rig_bounds([{'name': 'Bend'}], 60)[0], [-0.1, 0, -0.1])  # Loops back to the start
+    low, _ = rig_bounds([{'name': 'Lift', 'weight': 0.5}], 30)  # Half blended with the rest pose
+    assert abs(low[1] - 0.25) < 2e-3
+    low, _ = rig_bounds([{'name': 'Lift', 'end': 1, 'fade_out': 1}], 30)
+    assert abs(low[1] - 0.25) < 2e-3  # Weight 0.5 while fading out, clip at 0.5 s
+    assert abs(rig_bounds([{'name': 'Snap', 'loop': False}], 15)[0][0] + 0.1) < 2e-3  # Step holds
+    assert abs(rig_bounds([{'name': 'Snap', 'loop': False}], 30)[0][0] + 1) < 2e-3
+    rig_scene = Path(tmp) / 'rig_bad.json'
+    rig_scene.write_text(json.dumps({'camera': [0, 2, 8], 'landscape': False, 'entities': {
+        'rig': {'kind': 'model', 'asset': 'rig.gltf', 'position': [0, 0, 0], 'clips': [{'name': 'Dance'}]}}}))
+    failure = json.loads(subprocess.run([exe, 'inspect', str(rig_scene)], capture_output=True, text=True).stdout)
+    assert failure['error'].startswith("entities.rig.clips[0].name: unknown clip 'Dance'"), failure
+    if '--gpu' in sys.argv:
+        frames_dir = Path(tmp) / 'rig_frames'
+        rig_scene.write_text(json.dumps({'camera': [0, 2, 8], 'landscape': False, 'entities': {
+            'rig': {'kind': 'model', 'asset': 'rig.gltf', 'position': [0, 0, 0], 'scale': 2, 'color': [1, 0, 0],
+                    'clips': [{'name': 'Bend'}]}}}))
+        run = subprocess.run([exe, 'record', str(rig_scene), str(frames_dir), '0.2', '64', '36'],
+                             capture_output=True, text=True)
+        assert json.loads(run.stdout)['ok'], run.stdout
+        pngs = sorted(frames_dir.iterdir())
+        assert len(pngs) == 6 and len({p.read_bytes() for p in pngs}) == 6  # The pose changes every frame

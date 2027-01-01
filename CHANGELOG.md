@@ -2,7 +2,12 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.7.1 · unreleased
+## 0.8.0 · unreleased
+
+### Added
+- Skeletal and node animation from glTF: skins (up to 1024 joints, four weights per vertex) and animated nodes, clips with linear, step and cubic-spline channels, GPU skinning through a joint palette texture, and the entity field `clips` with speed, offset, weight, start/end, fade_in/fade_out and looping layers that blend (below a total weight of 1 the rest pose fills in). Spatial queries see the current pose; `model` reports joints and clips. Tested on a generated rig against hand-computed poses and on the Khronos Fox.
+
+## 0.7.1
 
 ### Added
 - Agent skills in `skills/` (Agent Skills format): scenes, perception, physics, camera and animation, video and assets. The MCP server serves them as `rylvo://skills/NAME` resources; they install to `share/rylvo/skills` and are checked in CI.

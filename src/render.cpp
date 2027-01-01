@@ -258,6 +258,7 @@ int Renderer::Batch::draw(const World &world, float aspect, float focal, float f
   return total / 3;
 }
 void Renderer::frame(const World &world, int w, int h, float seconds, bool moved) {
+  clock = seconds >= 0 ? seconds : world.tick / 60.f;
   // Anchor the shadow map to the same grid from any camera path.
   Vec origin{4 * std::round(world.camera.x / 4), 0, 4 * std::round(world.camera.z / 4)};
   bool updateShadow = lastTick < 0 || origin.x != shadowEye.x || origin.z != shadowEye.z ||
@@ -274,6 +275,7 @@ void Renderer::frame(const World &world, int w, int h, float seconds, bool moved
         glUniform1i(glGetUniformLocation(p, "normalMap"), 8);
         glUniform1i(glGetUniformLocation(p, "metalRough"), 9);
         glUniform1i(glGetUniformLocation(p, "coverage"), samples > 1);
+        glUniform1i(glGetUniformLocation(p, "palette"), 10);
       }
     }
     scenery.upload(world, false);

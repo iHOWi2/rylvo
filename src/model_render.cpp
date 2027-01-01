@@ -6,6 +6,8 @@ namespace rylvo {
 Renderer::ModelBatch::~ModelBatch() {
   glDeleteVertexArrays(1, &vao);
   glDeleteBuffers(3, buffers);
+  if (joints)
+    glDeleteBuffers(1, &joints);
   glDeleteTextures(GLsizei(textures.size()), textures.data());
 }
 
@@ -20,6 +22,27 @@ void Renderer::ModelBatch::upload(std::shared_ptr<const Model> data) {
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, buffers[1]);
   glBufferData(GL_ELEMENT_ARRAY_BUFFER, model->indices.size() * sizeof(uint32_t),
                model->indices.data(), GL_STATIC_DRAW);
+  if (model->skinned()) {
+    // Skinned models draw their bind pose; joints and weights ride in a second buffer.
+    glBindBuffer(GL_ARRAY_BUFFER, buffers[0]);
+    glBufferData(GL_ARRAY_BUFFER, model->bind.size() * sizeof(Model::Vertex), model->bind.data(),
+                 GL_STATIC_DRAW);
+    std::vector<float> weights;
+    weights.reserve(model->bind.size() * 8);
+    for (size_t i = 0; i < model->bind.size(); ++i) {
+      weights.insert(weights.end(), model->jointIndex[i].begin(), model->jointIndex[i].end());
+      weights.insert(weights.end(), model->jointWeight[i].begin(), model->jointWeight[i].end());
+    }
+    glGenBuffers(1, &joints);
+    glBindBuffer(GL_ARRAY_BUFFER, joints);
+    glBufferData(GL_ARRAY_BUFFER, weights.size() * sizeof(float), weights.data(), GL_STATIC_DRAW);
+    for (GLuint slot : {6u, 7u}) {
+      glEnableVertexAttribArray(slot);
+      glVertexAttribPointer(slot, 4, GL_FLOAT, GL_FALSE, 8 * sizeof(float),
+                            reinterpret_cast<const void *>(size_t(slot - 6) * 4 * sizeof(float)));
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, buffers[0]);
+  }
   auto attribute = [](GLuint slot, int count, size_t offset) {
     glEnableVertexAttribArray(slot);
     glVertexAttribPointer(slot, count, GL_FLOAT, GL_FALSE,
@@ -67,8 +90,27 @@ void Renderer::syncModels(const World &world) {
   }
 }
 
-void Renderer::ModelBatch::draw(GLuint p, bool depth) {
+void Renderer::ModelBatch::draw(GLuint p, bool depth, GLuint palette) {
   glBindVertexArray(vao);
+  if (model->skinned() && palette) { // palette 0: one instance whose pose is already bound
+    // Each skinned instance has its own pose: one draw per instance with its palette.
+    auto all = std::move(visible);
+    auto poses = std::move(this->poses);
+    glUniform1i(glGetUniformLocation(p, "skinned"), 1);
+    glActiveTexture(GL_TEXTURE10);
+    glBindTexture(GL_TEXTURE_2D, palette);
+    for (size_t i = 0; i < all.size(); ++i) {
+      glActiveTexture(GL_TEXTURE10);
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, 4, GLsizei(poses[i]->size()), 0, GL_RGBA, GL_FLOAT,
+                   poses[i]->data());
+      visible = {all[i]};
+      draw(p, depth, 0);
+    }
+    glUniform1i(glGetUniformLocation(p, "skinned"), 0);
+    visible = std::move(all);
+    this->poses = std::move(poses);
+    return;
+  }
   glBindBuffer(GL_ARRAY_BUFFER, buffers[2]);
   glBufferData(GL_ARRAY_BUFFER, visible.size() * sizeof(Instance), visible.data(), GL_STREAM_DRAW);
   auto bind = [&](int slot, int image) {
@@ -105,8 +147,18 @@ int Renderer::drawModels(const World &world, float aspect, float focal, float fl
   GLuint p = depth ? modelShadow : modelProgram;
   glUseProgram(p);
   glUniform1f(glGetUniformLocation(p, "mirror"), flip);
-  for (auto &[key, batch] : models)
+  for (auto &[key, batch] : models) {
     batch.visible.clear();
+    batch.poses.clear();
+  }
+  if (!paletteTexture) {
+    glGenTextures(1, &paletteTexture);
+    glActiveTexture(GL_TEXTURE10);
+    glBindTexture(GL_TEXTURE_2D, paletteTexture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glActiveTexture(GL_TEXTURE0);
+  }
   for (auto &[id, e] : world.entities) {
     if (e.kind != "model")
       continue;
@@ -116,7 +168,8 @@ int Renderer::drawModels(const World &world, float aspect, float focal, float fl
     // World-space box of the turned model: |R| times the half extents.
     Vec axes[3] = {q.rotate({1, 0, 0}), q.rotate({0, 1, 0}), q.rotate({0, 0, 1})};
     auto center = (model.high + model.low) * (.5f * e.scale);
-    auto half = (model.high - model.low) * (.5f * e.scale);
+    // Animated poses can leave the rest bounds; cull against a box half again as large.
+    auto half = (model.high - model.low) * (.5f * e.scale * (e.clips.empty() ? 1.f : 1.5f));
     Vec a = e.position + q.rotate(center);
     Vec r{
         std::abs(axes[0].x) * half.x + std::abs(axes[1].x) * half.y + std::abs(axes[2].x) * half.z,
@@ -136,12 +189,21 @@ int Renderer::drawModels(const World &world, float aspect, float focal, float fl
         continue;
     }
     batch.visible.push_back({e.position, e.scale, e.color, q});
+    if (model.skinned()) {
+      auto &cached = poseCache[id];
+      if (cached.second.empty() || cached.first != clock) {
+        model.palette(model.layers(e.clips, clock), cached.second);
+        cached.first = clock;
+      }
+      batch.poses.push_back(&cached.second);
+    }
   }
+  std::erase_if(poseCache, [&](const auto &item) { return !world.entities.contains(item.first); });
   int triangles = 0;
   for (auto &[key, batch] : models) {
     if (batch.visible.empty())
       continue;
-    batch.draw(p, depth);
+    batch.draw(p, depth, paletteTexture);
     modelInstances += int(batch.visible.size());
     modelDraws += int(batch.model->parts.size());
     triangles += int(batch.model->indices.size() / 3 * batch.visible.size());

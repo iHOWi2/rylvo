@@ -241,7 +241,7 @@
       ],
       "type": "object",
       "title": "model",
-      "description": "Inspect a glTF/GLB file: bounds, node names, triangles and materials."
+      "description": "Inspect a glTF/GLB file: bounds, node names, triangles, materials, and for animated files the joint count and clips with durations."
     },
     {
       "additionalProperties": false,
@@ -404,6 +404,74 @@
                 }
               },
               "type": "object"
+            },
+            "clips": {
+              "description": "Models only: animation clips of the glTF file to play (see the model op for names). Layers blend by weight; if weights sum below 1 the rest pose fills in.",
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "end": {
+                    "description": "Scene time when the layer stops.",
+                    "maximum": 86400,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "fade_in": {
+                    "default": 0,
+                    "description": "Seconds to ramp the weight up after start.",
+                    "maximum": 600,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "fade_out": {
+                    "default": 0,
+                    "description": "Seconds to ramp the weight down before end.",
+                    "maximum": 600,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "loop": {
+                    "default": true,
+                    "type": "boolean"
+                  },
+                  "name": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "offset": {
+                    "default": 0,
+                    "description": "Seconds into the clip at start.",
+                    "maximum": 86400,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "speed": {
+                    "default": 1,
+                    "maximum": 10,
+                    "minimum": -10,
+                    "type": "number"
+                  },
+                  "start": {
+                    "default": 0,
+                    "description": "Scene time in seconds when the layer begins.",
+                    "maximum": 86400,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "weight": {
+                    "default": 1,
+                    "maximum": 1,
+                    "minimum": 0,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              },
+              "maxItems": 8,
+              "type": "array"
             },
             "color": {
               "default": [
