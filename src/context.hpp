@@ -9,7 +9,11 @@ public:
   ~Context();
   Context(const Context &) = delete;
   Context &operator=(const Context &) = delete;
-#ifndef __ANDROID__
+#ifdef __ANDROID__
+  static void (*multisampleTexture)(GLenum, GLenum, GLenum, GLuint, GLint, GLsizei);
+  static void (*multisampleStorage)(GLenum, GLsizei, GLenum, GLsizei, GLsizei);
+  static void (*invalidate)(GLenum, GLsizei, const GLenum *);
+#else
   GLFWwindow *window{};
 #endif
 };

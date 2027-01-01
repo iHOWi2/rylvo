@@ -32,6 +32,9 @@ EGLContext context;
 EGLSurface surface;
 } // namespace
 
+void (*Context::multisampleTexture)(GLenum, GLenum, GLenum, GLuint, GLint, GLsizei) = nullptr;
+void (*Context::multisampleStorage)(GLenum, GLsizei, GLenum, GLsizei, GLsizei) = nullptr;
+void (*Context::invalidate)(GLenum, GLsizei, const GLenum *) = nullptr;
 Context::Context(bool visible) {
   if (visible)
     throw std::runtime_error("use render or serve for headless Termux");
@@ -64,6 +67,19 @@ Context::Context(bool visible) {
   if (!gladLoadGL(
           [](const char *name) { return reinterpret_cast<GLADapiproc>(dlsym(gles, name)); }))
     throw std::runtime_error("cannot load GLES3");
+  invalidate = symbol<decltype(invalidate)>(gles, "glInvalidateFramebuffer");
+  GLint extensions = 0;
+  glGetIntegerv(GL_NUM_EXTENSIONS, &extensions);
+  for (int i = 0; i < extensions; i++) {
+    auto name = reinterpret_cast<const char *>(glGetStringi(GL_EXTENSIONS, i));
+    if (std::string(name) == "GL_EXT_multisampled_render_to_texture") {
+      multisampleTexture = reinterpret_cast<decltype(multisampleTexture)>(
+          EGL(GetProcAddress)("glFramebufferTexture2DMultisampleEXT"));
+      multisampleStorage = reinterpret_cast<decltype(multisampleStorage)>(
+          EGL(GetProcAddress)("glRenderbufferStorageMultisampleEXT"));
+      break;
+    }
+  }
 }
 Context::~Context() {
   EGL(MakeCurrent)(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);

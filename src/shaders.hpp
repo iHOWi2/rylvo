@@ -1,90 +1,233 @@
 #pragma once
 namespace rylvo::shaders {
+constexpr auto lighting = R"glsl(
+uniform vec3 eye;
+uniform float sun,daylight,focal;
+uniform vec2 shadowOrigin;
+uniform sampler2DShadow shadowMap;
+vec2 foliageUV(vec2 tex){
+  float center=(floor(tex.x*4.)+.5)*.25;
+  float x=(tex.x-center)*1.24;
+  return vec2(center+clamp(x,-.124,.124),tex.y);
+}
+vec3 lightSpace(vec3 p){
+  vec2 projected=p.xz-shadowOrigin+vec2(-sun,1.)*p.y*mix(2.65,.94,daylight);
+  return vec3(.5+projected/84.,.75-p.y/64.);
+}
+float sunlight(vec3 p){
+  vec3 q=lightSpace(p);
+  q.z-=.00046;
+  vec2 edge=abs(q.xy-.5);
+  float fade=smoothstep(.414,.495,max(edge.x,edge.y));
+  return mix(texture(shadowMap,q),1.,fade);
+}
+)glsl";
+constexpr auto caster = R"glsl(
+layout(location=0) in vec3 position;
+layout(location=2) in vec2 material;
+out vec2 tex;
+void main(){
+  vec3 p=position;
+  tex=material;
+  if(tex.x>=0.){
+    p.xz+=normalize(vec2(1.,sun))*material.y;
+    tex.y=step(1.5,tex.x);
+    tex.x-=tex.y*2.;
+  }
+  gl_Position=vec4(lightSpace(p)*2.-1.,1.);
+}
+)glsl";
+constexpr auto depth = R"glsl(
+in vec2 tex;
+uniform sampler2D foliage;
+void main(){
+  if(tex.x>=0. && texture(foliage,foliageUV(tex)).a<.46)discard;
+}
+)glsl";
 constexpr auto mesh = R"glsl(
 layout(location=0) in vec3 position;
 layout(location=1) in vec3 color;
-uniform vec3 eye;
+layout(location=2) in vec2 material;
 uniform vec2 rotation;
-uniform float aspect, mirror, sun;
-out vec3 tint;
-out float height;
+uniform float aspect, mirror;
+out vec3 tint, point, mist;
+out vec2 tex;
+out float fog;
 void main(){
-  vec3 p=position-eye;
+  point=position;
+  tex=material;
+  if(material.x>=0.){
+    point.xz+=rotation*material.y;
+    tex.y=step(1.5,material.x);
+    tex.x-=tex.y*2.;
+  }
+  vec3 p=point-eye;
   float x=dot(p.xz,rotation);
   float d=dot(p.xz,vec2(rotation.y,-rotation.x));
-  gl_Position=vec4(x*1.95/aspect,(position.y*mirror-eye.y)*1.95+0.16*d,1.0004*d-0.12,d);
-  float fog=1.-exp(-max(d-9.,0.)*.009*exp(-position.y*.035));
-  float warmth=exp(-abs(p.x/max(1.,-p.z)-sun)*3.);
-  vec3 mist=mix(vec3(.89,.52,.54),vec3(1.,.78,.47),warmth);
-  tint=mix(color,mist,fog)+vec3(.11,.05,.02)*warmth*smoothstep(12.,45.,d);
-  height=position.y;
+  gl_Position=vec4(x*focal/aspect,(point.y*mirror-eye.y)*focal+0.16*d,1.0004*d-0.12,d);
+  float dist=length(p.xz);
+  float light=clamp(dot(p.xz/max(.001,dist),normalize(vec2(sun,-1.))),0.,1.);
+  light=pow(light,18.);
+  float haze=exp(-max(point.y,0.)*.055);
+  fog=1.-exp(-max(dist-13.,0.)*(.003+.005*haze)*(.78+.57*light));
+  mist=mix(vec3(.63,.71,.81),vec3(1.,.846,.64),light*(.42+.58*haze));
+  mist=mix(mist,vec3(.856,.897,.927),daylight);
+  fog*=1.-daylight*.083;
+  tint=color;
+  if(material.x>=0.){
+    tint*=mix(.46,1.21,tex.y)*mix(.55,1.,sunlight(point));
+  }
+  if(material.x == -3.){
+    vec3 toSun=normalize(vec3(sun,mix(.37,1.06,daylight),-1.));
+    float diffuse=max(dot(color,toSun),0.);
+    float skylight=clamp(color.y,0.,1.);
+    tint=vec3(.133,.164,.213)*(.48+.74*skylight)+vec3(.64,.46,.28)*diffuse;
+    tint=mix(tint,vec3(.215,.23,.245)*(.67+skylight*.43)+vec3(.32,.305,.28)*diffuse,daylight);
+  }
+}
+)glsl";
+constexpr auto reflection = R"glsl(
+in vec3 point,tint,mist;
+in float fog;
+in vec2 tex;
+uniform sampler2D foliage;
+out vec4 pixel;
+void main(){
+  if(point.y<0.)discard;
+  vec3 col=tint;
+  if(tex.x>=0.){
+    vec4 tree=texture(foliage,foliageUV(tex));
+    if(tree.a<.34)discard;
+    col=tint*(.15+.68*tree.r)+vec3(.026,.042,.06);
+  }else if(tex.x < -4.5)col*=vec3(.24,.26,.18);
+  else if(tex.x < -1.5 && tex.x > -3.5)col*=.91;
+  pixel=vec4(mix(col*.84,mist,fog),1.);
 }
 )glsl";
 constexpr auto surface = R"glsl(
-in vec3 tint;
-in float height;
+in vec3 tint, point, mist;
+in vec2 tex;
+in float fog;
+uniform sampler2D foliage, grain, stone, meadow;
+uniform vec2 rotation;
 out vec4 pixel;
 void main(){
-  if(height<0.) discard;
-  pixel=vec4(tint,1.);
+  if(point.y<0.) discard;
+  vec3 col=tint;
+  float coverage=1.;
+  if(tex.x>=0.){
+    vec2 needle=foliageUV(tex);
+    vec4 tree=texture(foliage,needle);
+    coverage=smoothstep(.055,.82,tree.a);
+    if(coverage<.01) discard;
+    tree.rg/=max(tree.a,.3);
+    float backlit=smoothstep(.36,1.,tex.y)*tree.r;
+    col=mix(tint,vec3(.21,.14,.095),tree.g)*(.14+tree.r*tree.r*.82);
+    col=col*vec3(.84,.87,.92)+vec3(.029,.051,.075)+vec3(.17,.093,.032)*backlit;
+    float sunward=clamp(.12+(fract(needle.x*4.)-.5)*2.6*dot(rotation,vec2(sun,-1.)),0.,1.);
+    vec3 tips=vec3(.64,.68,.39)*sunward*tree.r*tree.r*smoothstep(.24,.83,tex.y);
+    col=mix(col,vec3(.019,.021,.014)+col*vec3(.87,1.04,.82)+tips,daylight);
+    pixel=vec4(mix(col,mist,fog),coverage);
+    return;
+  }else if(tex.x < -4.5){
+    vec3 grass=texture(meadow,point.xz*.24).rgb;
+    vec3 soil=texture(stone,point.xz*.43+point.y*.28).rgb;
+    float patches=smoothstep(.18,.72,texture(grain,point.xz*.003).r);
+    float bank=1.-smoothstep(.11,1.68,point.y+.6*patches);
+    vec3 moss=mix(grass,vec3(grass.g)*vec3(.52,.63,.48),.42+.47*daylight);
+    vec3 ground=mix(moss,soil*(.52+.76*bank),max(bank,patches*.65));
+    col*=ground*(.49+.98*soil.r+.32*patches)*vec3(.94,1.,.91);
+  }else if(tex.x < -3.5){
+    float band=abs(fract(tex.y*8.+.5)-.5);
+    float seam=1.-smoothstep(.006,.012+fwidth(tex.y)*6.,band);
+    float weave=texture(grain,point.xy*.24).r;
+    col=col*(.94+.09*weave-.135*seam)+vec3(.045,.05,.068);
+  }else if(tex.x < -2.5){
+    // Blend two projections so steep faces and shallow slopes retain rock detail.
+    vec2 radial=normalize(point.xz);
+    vec2 uv=vec2(98.*(radial.x+.32*radial.y),point.y);
+    float n=texture(grain,uv*.0014).r*.54+texture(grain,uv*.006).g*.46;
+    float rock=texture(stone,point.xz*.264+point.y*vec2(.15,-.147)).r;
+    float strata=texture(stone,uv*.19).r;
+    float gravel=clamp(.98+2.16*(rock-.405)+1.97*(strata-.405)+.61*(n-.5),.26,1.71);
+    float drift=n+.73*(strata-.4)+.32*(rock-.4);
+    float snow=smoothstep(.23,.289,tex.y+.23*(drift-.51));
+    float scree=smoothstep(.078,.127,tex.y+.12*(n-.53)+.077*(strata-.4));
+    col*=gravel*mix(vec3(.28,.44,.32),vec3(1.),scree);
+    float chute=smoothstep(.66,.81,drift)*smoothstep(.068,.117,tex.y);
+    float apron=smoothstep(.68,.81,n+.32*(rock-.4))*smoothstep(.016,.04,tex.y);
+    col=mix(col,vec3(.68,.697,.715)+col*.31,max(snow,max(apron,chute)*daylight));
+    pixel=vec4(mix(col,mist,fog),1.);
+    return;
+  }else if(tex.x < -1.5){
+    vec3 a=texture(stone,point.xy*.48+point.z*vec2(.11,.27)).rgb;
+    vec3 b=texture(stone,point.zy*.71+point.x*vec2(.21,-.23)).rgb;
+    col*=pow(max(a+b,vec3(.01)),vec3(1.6))*1.39;
+    col=mix(col,vec3(dot(col,vec3(.27,.58,.15))),.55);
+    col*=.53+.47*smoothstep(.0,.23,point.y);
+    col*=.47+.53*smoothstep(.0,.26,point.y);
+  }else{
+    col=col*vec3(.88,.84,.81)+vec3(.03,.046,.066);
+  }
+  float light=sunlight(point);
+  col*=mix(vec3(.53,.61,.69),vec3(1.04)+.055*daylight,light);
+  col=col/(1.+max(col-.56,vec3(0.))*.86);
+  pixel=vec4(mix(col,mist,fog),1.);
 }
 )glsl";
 constexpr auto fullscreen = R"glsl(
 out vec2 uv;
 void main(){
   uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);
-  gl_Position=vec4(uv*2.-1.,0.,1.);
+  gl_Position=vec4(uv*2.-1.,1.,1.);
 }
 )glsl";
 constexpr auto sky = R"glsl(
 in vec2 uv;
-uniform sampler2D reflection;
-uniform float aspect, sun, time;
+uniform sampler2D reflection, grain, panorama;
+uniform float aspect, time;
 uniform vec2 rotation;
 out vec4 pixel;
-float hash(vec2 p){
-  vec3 q=fract(p.xyx*vec3(.1031,.1030,.0973));
-  q+=dot(q,q.yzx+33.33);
-  return fract((q.x+q.y)*q.z);
-}
-float noise(vec2 p){
-  vec2 i=floor(p),f=fract(p);
-  f=f*f*(3.-2.*f);
-  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1)),f.x),f.y);
-}
 vec3 atmosphere(vec2 p){
-  float h=abs(p.y);
-  vec3 col=mix(vec3(1.,.75,.49),vec3(.98,.47,.46),smoothstep(.02,.21,h));
-  col=mix(col,vec3(.14,.19,.43),smoothstep(.11,.47,h));
-  vec2 q=vec2(p.x*7.+time*.018,h*46.);
-  float cloud=noise(q)*.65+noise(q*2.1)*.23+noise(q*5.)*.12;
-  col=mix(col,vec3(.97,.65,.64),smoothstep(.52,.83,cloud)*.52);
-  float d=length(vec2(p.x,h)-vec2(0.,.127));
-  col+=vec3(1.,.58,.17)*(.53*exp(-d*5.5)+.51*exp(-d*24.));
-  return mix(col,vec3(1.,1.,.87),1.-smoothstep(.041,.043,d));
+  float longitude=atan(p.x,1.)+atan(rotation.y,rotation.x)-atan(sun);
+  float elevation=atan(abs(p.y)*inversesqrt(1.+p.x*p.x));
+  vec2 coords=vec2(.609+longitude*.159155,1.-max(.0,elevation-.064)*1.528);
+  vec3 sky=textureLod(panorama,coords,0.).rgb;
+  float dist=length(vec2(sin(.5*longitude)*2.,elevation-.121));
+  sky=clamp((sky-.45)*1.16+.45,0.,1.);
+  sky+=vec3(.42,.26,.09)*exp(-dist*9.);
+  vec3 cloud=vec3(.77,.831,.88)+.23*(sky.b-.42);
+  return mix(mix(sky,vec3(1.,1.,.94),1.-smoothstep(.008,.009,dist)),cloud,daylight);
 }
 void main(){
-  vec2 p=(uv*2.-vec2(1.,1.16))*vec2(aspect,1.)/1.95;
-  vec2 dir=normalize(vec2(p.x*rotation.x+rotation.y,rotation.x-p.x*rotation.y));
-  vec2 light=normalize(vec2(sun,1.));
-  p.x=length(dir-light)*(dir.x*light.y<dir.y*light.x ? -1. : 1.);
+  vec2 p=(uv*2.-vec2(1.,1.16))*vec2(aspect,1.)/focal;
   vec3 col;
   if(p.y<0.){
     float depth=-p.y;
-    vec2 q=uv*vec2(29.,360.)/(.32+depth);
-    float ripple=noise(q+vec2(time*.31,time*.75))-.5;
-    float wave=noise(q*.42-vec2(time*.11,time*.5))-.5;
-    vec2 offset=vec2(wave*.056,(ripple+wave)*.086)*(.09+depth);
-    vec4 reflected=texture(reflection,uv+offset);
-    vec3 water=atmosphere(p+offset*1.4);
-    water=water*(1.-reflected.a)+reflected.rgb;
-    col=mix(water,vec3(.026,.14,.22),smoothstep(0.,.65,depth)*.85+.12);
-    col+=vec3(.04,.12,.16)*(wave+ripple);
-    float glint=exp(-abs(p.x+wave*.18)*16.)*smoothstep(.03,.5,ripple+wave);
-    col+=vec3(1.,.72,.32)*glint*(1.-reflected.a);
+    vec2 dir=vec2(p.x*rotation.x+rotation.y,p.x*rotation.y-rotation.x);
+    vec2 world=eye.xz+eye.y*dir/max(.009,depth);
+    vec2 flow=vec2(time*.00072,time*.0014);
+    vec2 q=world*vec2(.0046,.014);
+    vec2 a=texture(grain,q*.48+flow).rg-.5;
+    vec2 b=texture(grain,q-flow*1.25).ba-.5;
+    vec2 c=texture(grain,q*3.7+flow*2.1).rg-.5;
+    vec2 normal=a*.66+b*.52+c*.35;
+    vec2 delta=normal*vec2(.028,.059)*smoothstep(.0,.075,depth)*(1.-.68*daylight);
+    vec4 reflected=texture(reflection,uv+delta);
+    vec3 sky=atmosphere(p+delta*vec2(aspect,1.)*(2./focal));
+    vec3 lake=sky*(1.-reflected.a)+reflected.rgb;
+    float incidence=clamp(depth/length(dir)+normal.y*.14,0.,1.);
+    float fresnel=.22+.78*pow(1.-incidence,3.25);
+    float light=sunlight(vec3(world.x,0.,world.y));
+    vec3 water=mix(vec3(.04,.102,.137),vec3(.095,.283,.319),daylight);
+    water=water*(.52+.48*light)+.036*normal.x;
+    col=mix(water,lake*vec3(.89,.92,.99),fresnel*(1.-.51*daylight));
+    float ray=dot(normalize(dir),normalize(vec2(sun,-1.)));
+    float sparkle=exp((ray-1.)*264.)*smoothstep(.24,.63,normal.y+.1*normal.x);
+    col+=vec3(1.,.82,.47)*sparkle*(1.-reflected.a)*(1.-daylight)*light;
   }else col=atmosphere(p);
-  col*=1.-.30*dot(uv-.5,uv-.5);
-  pixel=vec4(col+(hash(gl_FragCoord.xy)-.5)*.009,1.);
+  col*=1.-.21*dot(uv-.5,uv-.5);
+  pixel=vec4(col,1.);
 }
 )glsl";
 } // namespace rylvo::shaders

@@ -30,7 +30,7 @@ Entity entity(const Json &j) {
   fields(j, {"kind", "position", "velocity", "scale", "color"});
   auto kind = j.at("kind").get<std::string>();
   if (kind != "pine" && kind != "rock" && kind != "boat" && kind != "box" && kind != "tower" &&
-      kind != "island")
+      kind != "island" && kind != "woodland")
     throw std::invalid_argument("unknown kind: " + kind);
   return {kind, vec(j.at("position"), -10000, 10000),
           vec(j.value("velocity", Json{0, 0, 0}), -100, 100),
@@ -47,10 +47,12 @@ int integer(const Json &v, int lo, int hi) {
 }
 
 World World::parse(const Json &j) {
-  fields(j, {"camera", "yaw", "sun", "seed", "tick", "landscape", "entities"});
+  fields(j, {"camera", "yaw", "sun", "daylight", "fov", "seed", "tick", "landscape", "entities"});
   World w{vec(j.at("camera"), -10000, 10000),
           number(j.value("yaw", Json(0)), -360, 360),
           number(j.value("sun", Json(0.18)), -1, 1),
+          number(j.value("daylight", Json(0)), 0, 1),
+          number(j.value("fov", Json(54.3)), 20, 85),
           integer(j.value("seed", Json(1)), 0, 1000000),
           integer(j.value("tick", Json(0)), 0, 100000000),
           j.value("landscape", true),
@@ -65,8 +67,9 @@ World World::parse(const Json &j) {
     if (name.empty() || name.size() > 64)
       throw std::invalid_argument("invalid entity id");
     w.entities.emplace(name, entity(object));
-    if (w.entities.at(name).kind == "island" && ++islands > 48)
-      throw std::invalid_argument("maximum 48 islands");
+    const auto &kind = w.entities.at(name).kind;
+    if ((kind == "island" || kind == "woodland") && ++islands > 48)
+      throw std::invalid_argument("maximum 48 islands and woodlands");
   }
   return w;
 }
@@ -79,8 +82,8 @@ Json World::snapshot() const {
                    {"velocity", e.velocity},
                    {"scale", e.scale},
                    {"color", e.color}};
-  return {{"camera", camera},   {"yaw", yaw},   {"sun", sun},
-          {"seed", seed},       {"tick", tick}, {"landscape", landscape},
+  return {{"camera", camera},   {"yaw", yaw},   {"sun", sun},   {"daylight", daylight},
+          {"fov", fov},         {"seed", seed}, {"tick", tick}, {"landscape", landscape},
           {"entities", objects}};
 }
 

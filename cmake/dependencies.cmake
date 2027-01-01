@@ -14,6 +14,8 @@ endfunction()
 
 header(nlohmann/json.hpp nlohmann/json/v3.12.0/single_include/nlohmann/json.hpp
   aaf127c04cb31c406e5b04a63f1ae89369fccde6d8fa7cdda1ed4f32dfc5de63)
+header(stb_image.h nothings/stb/6b5799bae8a1fe3792691ef4b72ae26434c3e799/stb_image.h
+  dfc2aadda6295f67f677587773f25e5bf8c8ad427ed0db7c518525c91e72e020)
 header(stb_image_write.h nothings/stb/6b5799bae8a1fe3792691ef4b72ae26434c3e799/stb_image_write.h
   5d89edc8bffd848f3e138b2a1dbec67aadbed591894bde16ade7c83dc233af9b)
 header(glad/gl.h glfw/glfw/3.4/deps/glad/gl.h

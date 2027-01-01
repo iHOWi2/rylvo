@@ -1,6 +1,7 @@
 #include "render.hpp"
 #include "mesh.hpp"
 #include "shaders.hpp"
+#include "texture.hpp"
 #include <algorithm>
 #include <chrono>
 #include <stdexcept>
@@ -13,15 +14,21 @@
 
 namespace rylvo {
 namespace {
+constexpr int shadowSize = 1024;
+void checkGL(const char *stage) {
+  if (auto error = glGetError(); error != GL_NO_ERROR)
+    throw std::runtime_error(std::string(stage) + ": GL error " + std::to_string(error));
+}
 GLuint shader(GLenum type, const char *source) {
 #ifdef __ANDROID__
-  const char *version = "#version 300 es\nprecision highp float;\n";
+  const char *version =
+      "#version 300 es\nprecision highp float;\nprecision highp sampler2DShadow;\n";
 #else
   const char *version = "#version 330 core\n";
 #endif
   auto id = glCreateShader(type);
-  const char *sources[] = {version, source};
-  glShaderSource(id, 2, sources, nullptr);
+  const char *sources[] = {version, shaders::lighting, source};
+  glShaderSource(id, 3, sources, nullptr);
   glCompileShader(id);
   GLint ok;
   glGetShaderiv(id, GL_COMPILE_STATUS, &ok);
@@ -49,32 +56,108 @@ GLuint program(const char *vs, const char *fs) {
   }
   return p;
 }
+void uploadTexture(int slot, const Pixels &pixels, bool repeatY) {
+  GLuint texture;
+  glGenTextures(1, &texture);
+  glActiveTexture(GL_TEXTURE0 + slot);
+  glBindTexture(GL_TEXTURE_2D, texture);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, repeatY ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, pixels.width, pixels.height, 0, GL_RGBA,
+               GL_UNSIGNED_BYTE, pixels.bytes.data());
+  glGenerateMipmap(GL_TEXTURE_2D);
+}
 } // namespace
 Renderer::Renderer(bool visible)
     : context(visible), mesh(program(shaders::mesh, shaders::surface)),
-      sky(program(shaders::fullscreen, shaders::sky)) {}
+      sky(program(shaders::fullscreen, shaders::sky)),
+      shadow(program(shaders::caster, shaders::depth)),
+      reflection(program(shaders::mesh, shaders::reflection)) {
+  GLint limit;
+  glGetIntegerv(GL_MAX_SAMPLES, &limit);
+  samples = std::clamp(limit, 1, 4);
+#ifdef __ANDROID__
+  direct = samples > 1 && Context::multisampleTexture && Context::multisampleStorage;
+#endif
+  glGetIntegerv(GL_MAX_TEXTURE_SIZE, &limit);
+  uploadTexture(1, pineAtlas(), false);
+  uploadTexture(2, noiseMap(), true);
+  uploadTexture(3, panorama(limit), false);
+  uploadTexture(4, stone(), true);
+  uploadTexture(5, meadow(), true);
+  GLuint map;
+  glGenTextures(1, &map);
+  glActiveTexture(GL_TEXTURE6);
+  glBindTexture(GL_TEXTURE_2D, map);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, shadowSize, shadowSize, 0,
+               GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+  glGenFramebuffers(1, &shadowFbo);
+  glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, map, 0);
+  GLenum none = GL_NONE;
+  glDrawBuffers(1, &none);
+  glReadBuffer(GL_NONE);
+  if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+    throw std::runtime_error("shadow framebuffer incomplete");
+  glActiveTexture(GL_TEXTURE0);
+  for (auto p : {mesh, sky, shadow, reflection}) {
+    glUseProgram(p);
+    glUniform1i(glGetUniformLocation(p, "foliage"), 1);
+    glUniform1i(glGetUniformLocation(p, "grain"), 2);
+    glUniform1i(glGetUniformLocation(p, "panorama"), 3);
+    glUniform1i(glGetUniformLocation(p, "stone"), 4);
+    glUniform1i(glGetUniformLocation(p, "meadow"), 5);
+    glUniform1i(glGetUniformLocation(p, "shadowMap"), 6);
+  }
+}
 
-void Renderer::Target::bind(int w, int h) {
+void Renderer::Target::bind(int w, int h, int samples, bool direct) {
   if (!fbo) {
     glGenFramebuffers(1, &fbo);
-    glGenTextures(1, &texture);
+    if (samples > 1 && !direct)
+      glGenRenderbuffers(1, &color);
+    else
+      glGenTextures(1, &texture);
     glGenRenderbuffers(1, &depth);
   }
   glBindFramebuffer(GL_FRAMEBUFFER, fbo);
   glViewport(0, 0, w, h);
   if (width == w && height == h)
     return;
-  glBindTexture(GL_TEXTURE_2D, texture);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+  if (samples > 1 && !direct) {
+    glBindRenderbuffer(GL_RENDERBUFFER, color);
+    glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_RGBA8, w, h);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, color);
+  } else {
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+#ifdef __ANDROID__
+    if (direct)
+      Context::multisampleTexture(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0,
+                                  samples);
+    else
+#endif
+      glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+  }
   glBindRenderbuffer(GL_RENDERBUFFER, depth);
-  glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
-  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texture, 0);
+#ifdef __ANDROID__
+  if (direct)
+    Context::multisampleStorage(GL_RENDERBUFFER, samples, GL_DEPTH_COMPONENT24, w, h);
+  else
+#endif
+      if (samples > 1)
+    glRenderbufferStorageMultisample(GL_RENDERBUFFER, samples, GL_DEPTH_COMPONENT24, w, h);
+  else
+    glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT24, w, h);
   glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, depth);
-  if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
-    throw std::runtime_error("incomplete framebuffer");
+  auto status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+  if (status != GL_FRAMEBUFFER_COMPLETE)
+    throw std::runtime_error("incomplete framebuffer: " + std::to_string(status));
   width = w;
   height = h;
 }
@@ -83,8 +166,29 @@ void Renderer::Batch::upload(const World &world, bool moving) {
     glGenVertexArrays(1, &vao);
     glGenBuffers(1, &vbo);
   }
-  auto data = geometry(world, moving);
+  auto data = geometry(world, moving, landscape);
   vertices = static_cast<GLsizei>(data.size());
+  if (!vertices) {
+    chunks.clear();
+    return;
+  }
+  // Consecutive triangles on a ridge occupy a narrow arc. Include card widths
+  // in both axes so turning the camera cannot clip a tree at a chunk boundary.
+  chunks.clear();
+  constexpr int stride = 1536;
+  for (int i = 0; i < vertices; i += stride) {
+    int end = std::min(i + stride, vertices);
+    Vec lo = data[i].p, hi = lo;
+    for (int k = i; k < end; k++) {
+      const auto &v = data[k];
+      float w = v.u < 0 ? 0 : std::abs(v.v);
+      lo.x = std::min(lo.x, v.p.x - w);
+      lo.z = std::min(lo.z, v.p.z - w);
+      hi.x = std::max(hi.x, v.p.x + w);
+      hi.z = std::max(hi.z, v.p.z + w);
+    }
+    chunks.push_back({(hi + lo) * .5f, (hi - lo) * .5f, i, end - i});
+  }
   glBindVertexArray(vao);
   glBindBuffer(GL_ARRAY_BUFFER, vbo);
   glBufferData(GL_ARRAY_BUFFER, vertices * sizeof(Vertex), data.data(),
@@ -94,72 +198,183 @@ void Renderer::Batch::upload(const World &world, bool moving) {
   glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), nullptr);
   glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
                         reinterpret_cast<void *>(offsetof(Vertex, color)));
+  glEnableVertexAttribArray(2);
+  glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                        reinterpret_cast<void *>(offsetof(Vertex, u)));
 }
-void Renderer::Batch::draw() const {
-  if (!vertices)
+void Renderer::Batch::cast() const {
+  if (vertices <= landscape)
     return;
   glBindVertexArray(vao);
-  glDrawArrays(GL_TRIANGLES, 0, vertices);
+  glDrawArrays(GL_TRIANGLES, landscape, vertices - landscape);
+}
+int Renderer::Batch::draw(const World &world, float halfWidth) const {
+  glBindVertexArray(vao);
+  float angle = world.yaw * .017453293f;
+  Vec right{std::cos(angle), 0, std::sin(angle)};
+  Vec forward = Vec{right.z, 0, -right.x} * halfWidth;
+  int first = 0, count = 0, total = 0;
+  // Static geometry ends with the local objects, then the nearest ridge.
+  // Submit those ranges before the distant mountains for better depth rejection.
+  for (auto it = chunks.rbegin(); it != chunks.rend(); ++it) {
+    const auto &chunk = *it;
+    Vec p = chunk.center - world.camera;
+    auto outside = [&](Vec n) {
+      return p.x * n.x + p.z * n.z + chunk.extent.x * std::abs(n.x) +
+                 chunk.extent.z * std::abs(n.z) <
+             0;
+    };
+    if (outside(forward + right) || outside(forward - right)) {
+      if (count)
+        glDrawArrays(GL_TRIANGLES, first, count);
+      count = 0;
+      continue;
+    }
+    if (count >= 6144) {
+      glDrawArrays(GL_TRIANGLES, first, count);
+      count = 0;
+    }
+    first = chunk.first;
+    count += chunk.count;
+    total += chunk.count;
+  }
+  if (count)
+    glDrawArrays(GL_TRIANGLES, first, count);
+  return total / 3;
 }
 void Renderer::frame(const World &world, int w, int h) {
+  // Anchor the shadow map to the same grid from any camera path.
+  Vec origin{4 * std::round(world.camera.x / 4), 0, 4 * std::round(world.camera.z / 4)};
+  bool updateShadow = lastTick < 0 || origin.x != shadowEye.x || origin.z != shadowEye.z ||
+                      world.sun != shadowSun || world.daylight != shadowDaylight;
   if (lastTick < 0)
     scenery.upload(world, false);
-  if (lastTick != world.tick)
+  if (lastTick < 0 || (actors.vertices && lastTick != world.tick))
     actors.upload(world, true);
-  lastTick = world.tick;
+  checkGL("upload");
+  updateShadow |= actors.vertices > 0 && lastTick != world.tick;
+  float aspect = float(w) / h;
+  bool updateMirror = updateShadow || mirror.width != w / 2 || mirror.height != h / 2 ||
+                      reflectedYaw != world.yaw || reflectedFov != world.fov ||
+                      reflectedAspect != aspect || reflectedEye.x != world.camera.x ||
+                      reflectedEye.y != world.camera.y || reflectedEye.z != world.camera.z;
   float angle = world.yaw * .017453293f;
-  for (auto p : {mesh, sky}) {
+  float focal = 1.f / std::tan(world.fov * .008726646f);
+  for (auto p : {mesh, sky, shadow, reflection}) {
+    if ((p == shadow && !updateShadow) || (p == reflection && !updateMirror))
+      continue;
     glUseProgram(p);
-    glUniform1f(glGetUniformLocation(p, "aspect"), float(w) / h);
+    glUniform1f(glGetUniformLocation(p, "aspect"), aspect);
+    glUniform1f(glGetUniformLocation(p, "focal"), focal);
+    glUniform2f(glGetUniformLocation(p, "shadowOrigin"), origin.x, origin.z);
     glUniform1f(glGetUniformLocation(p, "sun"), world.sun);
+    glUniform1f(glGetUniformLocation(p, "daylight"), world.daylight);
+    glUniform3f(glGetUniformLocation(p, "eye"), world.camera.x, world.camera.y, world.camera.z);
     glUniform2f(glGetUniformLocation(p, "rotation"), std::cos(angle), std::sin(angle));
   }
-  auto draw = [&](float flip) {
-    glUseProgram(mesh);
+  if (updateShadow) {
+    glUseProgram(shadow);
+    glBindFramebuffer(GL_FRAMEBUFFER, shadowFbo);
+    glViewport(0, 0, shadowSize, shadowSize);
     glEnable(GL_DEPTH_TEST);
-    glUniform1f(glGetUniformLocation(mesh, "mirror"), flip);
-    glUniform3f(glGetUniformLocation(mesh, "eye"), world.camera.x, world.camera.y, world.camera.z);
-    scenery.draw();
-    actors.draw();
+    glClear(GL_DEPTH_BUFFER_BIT);
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(1.5f, 2.f);
+    scenery.cast();
+    actors.cast();
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    checkGL("shadow");
+    shadowEye = origin;
+    shadowSun = world.sun;
+    shadowDaylight = world.daylight;
+  }
+  auto draw = [&](GLuint p, float flip) {
+    glUseProgram(p);
+    glEnable(GL_DEPTH_TEST);
+    glUniform1f(glGetUniformLocation(p, "mirror"), flip);
+    float halfWidth = aspect / focal;
+    visibleTriangles = actors.draw(world, halfWidth);
+    visibleTriangles += scenery.draw(world, halfWidth);
   };
-  mirror.bind(w / 2, h / 2);
+  if (updateMirror) {
+    mirror.bind(w / 2, h / 2);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    draw(reflection, -1);
+    checkGL("reflection");
+    reflectedEye = world.camera;
+    reflectedYaw = world.yaw;
+    reflectedFov = world.fov;
+    reflectedAspect = aspect;
+#ifdef __ANDROID__
+    const GLenum depth = GL_DEPTH_ATTACHMENT;
+    Context::invalidate(GL_FRAMEBUFFER, 1, &depth);
+#endif
+  }
+  image.bind(w, h, direct ? samples : 1, direct);
+  checkGL("image target");
+  if (samples > 1 && !direct)
+    multisample.bind(w, h, samples);
+  glClearColor(0, 0, 0, 1);
   glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-  draw(-1);
-  image.bind(w, h);
-  glClear(GL_DEPTH_BUFFER_BIT);
-  glDisable(GL_DEPTH_TEST);
+  glClearColor(0, 0, 0, 0);
+  if (samples > 1)
+    glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);
+  draw(mesh, 1);
+  glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+  if (samples > 1)
+    glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+  glDepthFunc(GL_LEQUAL);
   glUseProgram(sky);
   glUniform1f(glGetUniformLocation(sky, "time"), world.tick / 60.f);
   glBindTexture(GL_TEXTURE_2D, mirror.texture);
   glBindVertexArray(scenery.vao);
   glDrawArrays(GL_TRIANGLES, 0, 3);
-  draw(1);
-  if (glGetError() != GL_NO_ERROR)
-    throw std::runtime_error("OpenGL frame error");
+  glDepthFunc(GL_LESS);
+#ifdef __ANDROID__
+  const GLenum depth = GL_DEPTH_ATTACHMENT;
+  Context::invalidate(GL_FRAMEBUFFER, 1, &depth);
+  // End the render pass even if a cached mirror lets the next frame skip FBO switches.
+  if (direct)
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+#endif
+  if (samples > 1 && !direct) {
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, image.fbo);
+    glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER, image.fbo);
+  }
+  checkGL("frame");
+  lastTick = world.tick;
 }
 Json Renderer::capture(const World &world, int w, int h, const std::string &file, int repetitions) {
   using clock = std::chrono::steady_clock;
   auto simulated = world;
   frame(world, w, h);
   glFinish();
+  checkGL("warm-up");
   auto start = clock::now();
   for (int i = 0; i < repetitions; i++) {
     if (file.empty())
       simulated.step(1);
     frame(simulated, w, h);
+    // Limit outstanding offscreen work on drivers without a swapchain throttle.
+    if ((i + 1) % 8 == 0)
+      glFinish();
   }
   glFinish();
+  checkGL("benchmark");
   double ms = std::chrono::duration<double, std::milli>(clock::now() - start).count() / repetitions;
   Json stats = {{"gpu", reinterpret_cast<const char *>(glGetString(GL_RENDERER))},
                 {"width", w},
                 {"height", h},
+                {"samples", samples},
                 {"triangles", (scenery.vertices + actors.vertices) / 3},
+                {"submitted_triangles", visibleTriangles},
                 {"frames", repetitions},
                 {"mean_ms", ms}};
-  if (file.empty())
-    invalidate();
-  else {
+  if (!file.empty()) {
     std::vector<unsigned char> data(w * h * 4);
+    glBindFramebuffer(GL_FRAMEBUFFER, image.fbo);
     glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, data.data());
     if (glGetError() != GL_NO_ERROR)
       throw std::runtime_error("readback failed");

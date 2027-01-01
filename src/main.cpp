@@ -22,9 +22,11 @@ struct Session {
     }
     if (op == "patch") {
       auto next = world.snapshot();
-      next.merge_patch(cmd.at("data"));
+      const auto &patch = cmd.at("data");
+      next.merge_patch(patch);
       world = World::parse(next);
-      if (renderer)
+      if (renderer && (patch.contains("entities") || patch.contains("seed") ||
+                       patch.contains("landscape") || patch.contains("tick")))
         renderer->invalidate();
     } else if (op == "step") {
       world.step(integer(cmd.at("frames"), 0, 36000));

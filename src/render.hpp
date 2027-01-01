@@ -1,22 +1,35 @@
 #pragma once
 #include "world.hpp"
 #include "context.hpp"
+#include <vector>
 
 namespace rylvo {
 class Renderer {
   Context context;
   struct Target {
-    GLuint fbo{}, texture{}, depth{};
+    GLuint fbo{}, texture{}, depth{}, color{};
     int width{}, height{};
-    void bind(int w, int h);
-  } image, mirror;
+    void bind(int w, int h, int samples = 1, bool direct = false);
+  } image, mirror, multisample;
   struct Batch {
     GLuint vao{}, vbo{};
-    GLsizei vertices{};
+    GLsizei vertices{}, landscape{};
+    struct Chunk {
+      Vec center, extent;
+      GLint first, count;
+    };
+    std::vector<Chunk> chunks;
     void upload(const World &world, bool moving);
-    void draw() const;
+    int draw(const World &world, float halfWidth) const;
+    void cast() const;
   } scenery, actors;
-  GLuint mesh, sky;
+  GLuint mesh, sky, shadow, reflection, shadowFbo{};
+  int visibleTriangles{};
+  Vec shadowEye;
+  Vec reflectedEye;
+  float reflectedYaw{}, reflectedFov{}, reflectedAspect{}, shadowSun{}, shadowDaylight{};
+  int samples = 1;
+  bool direct = false;
   int lastTick = -1;
   void frame(const World &world, int w, int h);
 

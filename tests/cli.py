@@ -18,13 +18,20 @@ with tempfile.TemporaryDirectory() as tmp:
 
         start = request('inspect')
         request('patch', False, data={'seed': 88, 'entities': {'bad': {'kind': 'oak'}}})
+        request('patch', False, data={'fov': 19})
+        request('patch', False, data={'daylight': 1.1})
         assert request('inspect') == start
+        request('patch', data={'daylight': 0.75, 'fov': 38})
         request('step', False, frames=-1)
         request('step', False, frames=1.5)
         request('step', frames=60)
         final = request('inspect', id='skiff')['position']
         assert abs(final[0] + 2.22) < 0.0001
         request('save', file='next.json')
+        if '--gpu' in sys.argv:
+            before = request('inspect')
+            request('bench', frames=10, width=320, height=180)
+            assert request('inspect') == before
         request('patch', data={'entities': {'skiff': None}})
         request('inspect', False, id='skiff')
         request('render', False, file='bad.png', width=100000)
@@ -35,10 +42,27 @@ with tempfile.TemporaryDirectory() as tmp:
             a, b = [(Path(tmp) / f'{i}.png').read_bytes() for i in (1, 2)]
             assert a[:8] == b'\x89PNG\r\n\x1a\n' and a != b
             assert struct.unpack('>II', a[16:24]) == (320, 180)
+            # A camera-only update must match a full rebuild, including the reflection.
+            def capture():
+                request('render', file='view.png', width=320, height=180)
+                return (Path(tmp) / 'view.png').read_bytes()
+
+            for change in ({'fov': 60}, {'yaw': 32}, {'sun': -0.4, 'daylight': 0}):
+                request('patch', data=change)
+                cached = capture()
+                request('patch', data={'seed': 2})
+                assert cached == capture()
+            for width in (320, 512):
+                stats = request('bench', frames=17, width=width, height=180)
+                assert 0 < stats['submitted_triangles'] < stats['triangles']
+                assert 1 <= stats['samples'] <= 4 and stats['mean_ms'] > 0
+            assert cached == capture()
         proc.stdin.close()
         assert proc.wait(timeout=10) == 0
     output = subprocess.check_output([exe, 'inspect', 'next.json', 'skiff'], cwd=tmp)
     assert json.loads(output)['result']['position'] == final
+    saved = json.loads((Path(tmp) / 'next.json').read_text())
+    assert saved['daylight'] == 0.75 and saved['fov'] == 38
     bad = subprocess.run([exe, 'step', scene, '-1', 'bad.json'], cwd=tmp, capture_output=True)
     assert bad.returncode and not json.loads(bad.stdout)['ok']
     assert not (Path(tmp) / 'bad.json').exists()

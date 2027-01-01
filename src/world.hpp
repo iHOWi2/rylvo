@@ -20,7 +20,7 @@ struct Entity {
 };
 struct World {
   Vec camera;
-  float yaw, sun;
+  float yaw, sun, daylight, fov;
   int seed, tick;
   bool landscape;
   std::map<std::string, Entity> entities;
