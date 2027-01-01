@@ -2,7 +2,22 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.11.0 · unreleased
+## 0.12.0 · unreleased
+
+### Added
+- Free asset libraries: `rylvo assets search` and `fetch` cover Poly Haven models, PBR textures and HDRI skies, ambientCG materials, Khronos glTF sample models and (with `SKETCHFAB_TOKEN`) CC0/CC-BY/CC-BY-SA Sketchfab models, with `--type`, `--source`, `--limit` and `--resolution`. `import` adds a hand-downloaded pack such as a Kenney kit.
+- Credits: every package has a manifest with license and authors, and the folder's CREDITS.md is rebuilt after each fetch (`rylvo assets credits`).
+- MCP tools `asset_search`, `asset_fetch` and `asset_credits`.
+- Built-in UV primitives `builtin:cube`, `builtin:plane`, `builtin:sphere`, `builtin:cylinder`.
+- Entity `material`: PBR overrides for models from a fetched material.json or inline maps, colour, roughness, metalness, normal strength and tiling.
+- Scene `sky`: an HDRI (or PNG/JPEG) panorama as the sky and in water reflections, with rotation and exposure.
+- Skill rylvo-assets rewritten; docs/assets.md covers libraries, materials and skies; tests/libraries.py checks every source against a local fake server.
+
+### Notes
+- kenney.nl opts out of automated access, so Kenney packs are imported from a downloaded zip instead of fetched.
+- The Poly Haven package layout (`ID-RES/model.gltf`) and the old `fetch ID folder 1k` form are unchanged.
+
+## 0.11.0
 
 Fixes from an external review of 0.9.0 (every finding was reproduced on 0.10.0 first; tests/regressions.py covers each one and fails on 0.10.0).
 

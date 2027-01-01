@@ -373,6 +373,7 @@ void Renderer::frame(const World &world, int w, int h, double seconds, bool move
     glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
   glDepthFunc(GL_LEQUAL);
   glUseProgram(sky);
+  syncSky(world);
   glUniform1f(glGetUniformLocation(sky, "time"), float(clock));
   glBindTexture(GL_TEXTURE_2D, mirror.texture);
   glBindVertexArray(scenery.vao);
@@ -474,6 +475,29 @@ std::vector<unsigned char> encodePng(int w, int h, const unsigned char *rgba, bo
   if (png.empty())
     throw std::runtime_error("PNG encoding failed");
   return png;
+}
+void Renderer::syncSky(const World &world) {
+  if (world.panorama != skyImage) {
+    skyImage = world.panorama;
+    if (skyImage) {
+      if (!skyTexture)
+        glGenTextures(1, &skyTexture);
+      glActiveTexture(GL_TEXTURE11);
+      glBindTexture(GL_TEXTURE_2D, skyTexture);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+      glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+      glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+      glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB16F, skyImage->width, skyImage->height, 0, GL_RGB,
+                   GL_FLOAT, skyImage->rgb.data());
+      glActiveTexture(GL_TEXTURE0);
+    }
+  }
+  glUniform1i(glGetUniformLocation(sky, "hdri"), skyImage != nullptr);
+  glUniform1i(glGetUniformLocation(sky, "skyMap"), 11);
+  glUniform2f(glGetUniformLocation(sky, "skyParams"), world.skyRotation / 360.f,
+              std::exp2(world.skyExposure));
 }
 void Renderer::still(const World &world, int w, int h, double seconds, bool moved,
                      std::vector<unsigned char> &rgba) {

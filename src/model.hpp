@@ -71,6 +71,7 @@ struct Model {
   // Bind-space box of the vertices each joint moves (low > high when it moves none).
   std::vector<std::pair<Vec, Vec>> jointBounds;
 
+  Model() = default; // Empty; filled by generators such as primitive()
   explicit Model(const std::filesystem::path &path);
   size_t bytes() const;
   Json info() const;

@@ -128,7 +128,7 @@ struct Physics::Impl {
     std::shared_ptr<const Model> owner;
     char identity[32] = "";
     if (e.kind == "model") {
-      owner = world.models.at(e.asset);
+      owner = world.models.at(e.key);
       std::snprintf(identity, sizeof(identity), "%p", static_cast<const void *>(owner.get()));
     }
     auto key = std::string(dynamic ? "d|" : "s|") + e.kind + "|" + scale + "|" + e.asset + "|" +
@@ -151,7 +151,7 @@ struct Physics::Impl {
       std::vector<Vec3> points;
       TriangleList triangles;
       if (e.kind == "model") {
-        const auto &model = *world.models.at(e.asset);
+        const auto &model = *world.models.at(e.key);
         for (const auto &v : model.vertices)
           points.push_back(toJolt(v.position * s));
         for (const auto &part : model.parts)

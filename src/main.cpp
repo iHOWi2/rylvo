@@ -826,7 +826,8 @@ struct Session {
     if (op == "assets") {
       auto models = Json::object();
       for (auto &[name, model] : world.models)
-        models[name] = model->info();
+        if (name.find('\n') == std::string::npos) // Material variants share their asset's entry
+          models[name] = model->info();
       return {{"builtin", catalog()}, {"models", models}};
     }
     if (op == "model") {
@@ -1075,8 +1076,11 @@ const char *usage =
     "usage:\n"
     "  rylvo --help | --version | version | schema\n"
     "  rylvo mcp scene.json [--root DIR]   Model Context Protocol server on stdio\n"
-    "  rylvo assets list | inspect file.gltf[#node] | search [query [limit]]\n"
-    "  rylvo assets fetch ID [folder [1k|2k|4k]] | convert source new.glb\n"
+    "  rylvo assets list | inspect file.gltf[#node]\n"
+    "  rylvo assets search [query] [--type model|material|hdri] [--source S] [--limit N]\n"
+    "  rylvo assets fetch ID [folder] [--resolution 1k|2k|4k]   (ID: polyhaven:x, ambientcg:x,\n"
+    "                     khronos:x, sketchfab:uid with SKETCHFAB_TOKEN)\n"
+    "  rylvo assets import pack.zip [folder] | credits [folder] | convert source new.glb\n"
     "  rylvo <command> scene.json [args]\n"
     "    inspect [id]\n"
     "    patch edits.json out.json\n"
@@ -1157,10 +1161,12 @@ int main(int argc, char **argv) try {
       } catch (const std::exception &error) {
         throw Error("asset_error", error.what());
       }
-    else if (sub == "search" || sub == "fetch" || sub == "convert")
+    else if (sub == "search" || sub == "fetch" || sub == "import" || sub == "credits" ||
+             sub == "convert")
       return pythonTool("rylvo-assets.py", argc, argv);
     else
-      invalid("usage: rylvo assets list | inspect | search | fetch | convert; see rylvo --help");
+      invalid("usage: rylvo assets list | inspect | search | fetch | import | credits | convert; "
+              "see rylvo --help");
     return 0;
   }
   static const std::vector<std::string> commands = {"inspect", "patch", "step",  "place", "render",

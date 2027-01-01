@@ -438,15 +438,16 @@ Model::Model(const fs::path &source) try {
   }
   auto path = source.parent_path() / name.substr(0, hash);
   if (!fs::exists(path)) {
-    // Packages from "rylvo assets fetch ID FOLDER RES" live in FOLDER/ID-RES/.
+    // Poly Haven packages from "rylvo assets fetch polyhaven:ID FOLDER" live in FOLDER/ID-RES/.
     auto package = path.parent_path().filename().string();
     auto dash = package.rfind('-');
     std::string hint;
     if (dash != std::string::npos && dash > 0 && path.filename() == "model.gltf") {
       auto resolution = package.substr(dash + 1);
       if (resolution == "1k" || resolution == "2k" || resolution == "4k")
-        hint = "; download it with: rylvo assets fetch " + package.substr(0, dash) + " " +
-               path.parent_path().parent_path().lexically_normal().string() + " " + resolution;
+        hint = "; download it with: rylvo assets fetch polyhaven:" + package.substr(0, dash) + " " +
+               path.parent_path().parent_path().lexically_normal().string() + " --resolution " +
+               resolution;
     }
     throw Error("not_found", "missing file " + path.lexically_normal().string() + hint);
   }

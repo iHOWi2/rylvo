@@ -143,6 +143,7 @@ The camera can tilt (`pitch`) and bank (`roll`), aim with `look_at`, chase an en
 
 - Every change (`patch`, `place`, `step`, `record`, `batch`, `duplicate`, `remove`, `rename`, `restore`, `reload`) is one undo step; 200 are kept per session. A new change clears the redo list. A request that fails, at any point, leaves the world exactly as it was.
 - Inside `batch`, failures are reported as `requests[i]: ...` with the inner code; scene edits and queries are allowed, side effects (save, render, record, bench), history and checkpoint ops are not.
+- Models can use built-in primitives (`builtin:cube`, `builtin:plane`, `builtin:sphere`, `builtin:cylinder`) and a PBR `material`; the scene `sky` can be an HDRI panorama. See [assets.md](assets.md).
 - Procedural entities (rock, island, pine...) take their shape from a seed derived from the id; the optional integer `variant` pins it. `rename` and `duplicate` set `variant` so the shape is kept.
 - `undo`, `restore` and failed changes restore the serialized world exactly; the physics engine is rebuilt from it, so contact caches and sleep state start fresh and later trajectories can differ by about 1e-6 m from an uninterrupted run.
 - Entities may carry `tags` (filter with `query {"has_tag": ...}`; the request field `tag` is only the reply id) and `meta`, any JSON object up to 16 KiB.

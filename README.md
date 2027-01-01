@@ -57,8 +57,10 @@ Local glTF/GLB loading needs no Python or Blender. Online search/download and co
 ```sh
 ./build/rylvo assets list
 ./build/rylvo assets search "wooden pier" 5
-./build/rylvo assets fetch modular_wooden_pier out/store
-./build/rylvo assets fetch fern_02 out/store
+./build/rylvo assets fetch polyhaven:modular_wooden_pier out/store
+./build/rylvo assets fetch polyhaven:fern_02 out/store
+./build/rylvo assets fetch ambientcg:Ground111 out/store   # PBR material
+./build/rylvo assets fetch polyhaven:kloppenheim_06 out/store  # HDRI sky
 ./build/rylvo render examples/jetty.json out/jetty.png 1920 1080
 ./build/rylvo assets inspect 'out/store/modular_wooden_pier-1k/model.gltf#2'
 ```

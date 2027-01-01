@@ -98,6 +98,8 @@ struct Entity {
   // Procedural shape seed (rocks, islands, trees...). Absent: derived from the id, so
   // rename and duplicate store it explicitly to keep the shape.
   std::optional<uint32_t> variant;
+  Json material;   // Model material override (null: the model's own materials)
+  std::string key; // Key of the model in World::models: the asset, plus the material if any
   // Full orientation, including the legacy model yaw.
   Quat orientation() const { return kind == "model" ? rotation * yawQuat(yaw) : rotation; }
   // Entities that change position over time; they are redrawn every tick.
@@ -147,6 +149,7 @@ struct PhysicsSettings {
   bool operator==(const PhysicsSettings &) const = default;
 };
 struct Model;
+struct Panorama;
 Json catalog();
 struct World {
   Vec camera;
@@ -161,6 +164,10 @@ struct World {
   float pitch = 0, roll = 0;
   Animation animation;
   Weather weather;
+  // Optional HDRI sky: the validated "sky" object and its decoded panorama.
+  Json sky;
+  std::shared_ptr<const Panorama> panorama;
+  float skyRotation = 0, skyExposure = 0;
   CameraBasis basis() const { return cameraBasis(yaw, pitch, roll); }
   // Applies animation tracks, follow and look_at at a time in seconds.
   void animate(double seconds);

@@ -85,7 +85,7 @@ void Renderer::syncModels(const World &world) {
   for (auto &[id, e] : world.entities) {
     if (e.kind != "model")
       continue;
-    modelTriangles += int(models.at(e.asset).model->indices.size() / 3);
+    modelTriangles += int(models.at(e.key).model->indices.size() / 3);
     movingModels |= e.moving();
   }
 }
@@ -162,7 +162,7 @@ int Renderer::drawModels(const World &world, float aspect, float focal, float fl
   for (auto &[id, e] : world.entities) {
     if (e.kind != "model")
       continue;
-    auto &batch = models.at(e.asset);
+    auto &batch = models.at(e.key);
     auto &model = *batch.model;
     auto q = e.orientation();
     // World-space box of the turned model: |R| times the half extents.

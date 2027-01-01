@@ -8,6 +8,7 @@ Every protocol op becomes an MCP tool whose input schema comes from the engine.
 File access is confined to --root, which defaults to the scene's folder, and
 relative paths resolve inside it.
 """
+import importlib.util
 import json
 import os
 import subprocess
@@ -27,7 +28,9 @@ submerged volume; step reports their contacts. Moving entities without a body pu
 record renders the simulation to a video file (MP4, WebM, MOV, MKV or PNG frames); try a short,
 small draft first, then raise size, fps and quality. For shots, set pitch/roll, aim with look_at, chase
 with follow, and add keyframes under "animation" (camera, environment, entities) before recording. Entities of kind
-"effect" emit smoke, fire, steam, sparks or splashes; "weather" adds rain, snow, fog, wind and waves."""
+"effect" emit smoke, fire, steam, sparks or splashes; "weather" adds rain, snow, fog, wind and waves.
+asset_search and asset_fetch bring in free models, PBR materials (an entity's "material", for example on
+asset "builtin:cube" or "builtin:plane") and HDRI skies ("sky": {"hdri": ...}); credits go to CREDITS.md."""
 
 
 def log(*parts):
@@ -53,6 +56,40 @@ class Engine:
         if not line:
             return {'ok': False, 'code': 'engine_stopped', 'error': 'the engine process exited'}
         return json.loads(line)
+
+
+ASSET_TOOLS = [
+    {'name': 'asset_search', 'description': 'Search free asset libraries: models (Poly Haven, Khronos samples; '
+     'Sketchfab CC0/CC-BY with source sketchfab), PBR materials (Poly Haven, ambientCG) and HDRI skies '
+     '(Poly Haven). Returns ids for asset_fetch with license and author.',
+     'inputSchema': {'type': 'object', 'properties': {
+         'query': {'type': 'string'}, 'type': {'enum': ['model', 'material', 'hdri'], 'default': 'model'},
+         'source': {'enum': ['polyhaven', 'ambientcg', 'khronos', 'sketchfab']},
+         'limit': {'type': 'integer', 'minimum': 1, 'maximum': 100, 'default': 20}}},
+     'annotations': {'readOnlyHint': True, 'openWorldHint': True}},
+    {'name': 'asset_fetch', 'description': 'Download an asset by id (polyhaven:x, ambientcg:x, khronos:x, '
+     'sketchfab:uid) into a folder under the scene, record its credits in CREDITS.md, and return the file '
+     'path to use: a model asset, a material for an entity\'s "material", or an HDRI for the scene "sky". '
+     'Use it with patch or place.',
+     'inputSchema': {'type': 'object', 'required': ['id'], 'properties': {
+         'id': {'type': 'string'}, 'resolution': {'enum': ['1k', '2k', '4k'], 'default': '1k'},
+         'folder': {'type': 'string', 'default': 'assets'}}},
+     'annotations': {'readOnlyHint': False, 'openWorldHint': True}},
+    {'name': 'asset_credits', 'description': 'List downloaded assets with authors and licenses and rebuild '
+     'the folder\'s CREDITS.md.',
+     'inputSchema': {'type': 'object', 'properties': {'folder': {'type': 'string', 'default': 'assets'}}},
+     'annotations': {'readOnlyHint': False, 'openWorldHint': False}}]
+
+
+def asset_library():
+    here = Path(__file__).resolve().parent
+    for name in ('rylvo-assets.py', 'assets.py'):
+        if (here / name).exists():
+            spec = importlib.util.spec_from_file_location('rylvo_assets', here / name)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module
+    return None
 
 
 def send(message):
@@ -99,6 +136,9 @@ def main(argv):
     tools = [{'name': op, 'description': spec['description'], 'inputSchema': spec['input'],
               'annotations': {'readOnlyHint': spec['readOnly'], 'openWorldHint': False}}
              for op, spec in ops['ops'].items()]
+    library = asset_library()
+    if library:
+        tools += ASSET_TOOLS
     resources = [
         {'uri': 'rylvo://scene', 'name': 'scene', 'title': 'Current scene',
          'mimeType': 'application/json'},
@@ -119,7 +159,44 @@ def main(argv):
                           'description': description, 'mimeType': 'text/markdown'})
     log(f"Rylvo {info['version']} serving {scene} (files confined to {root}, {len(skills)} skills)")
 
+    def inside(folder):
+        path = (scene.parent / folder).resolve()
+        if not path.is_relative_to(root):
+            raise ValueError(f'folder {folder} is outside {root}')
+        return path
+
+    def relative(value):
+        """Paths in asset results, made relative to the scene folder as scenes expect."""
+        if isinstance(value, dict):
+            return {k: relative(v) if k in ('file', 'folder', 'asset', 'material', 'hdri', 'entity', 'sky',
+                                            'use', 'models') else v for k, v in value.items()}
+        if isinstance(value, list):
+            return [relative(v) for v in value]
+        if isinstance(value, str) and os.path.isabs(value):
+            return Path(os.path.relpath(value, scene.parent)).as_posix()
+        return value
+
+    def call_asset_tool(name, arguments):
+        a = dict(arguments or {})
+        try:
+            if name == 'asset_search':
+                args = [a.get('query', '')]
+                for key in ('type', 'source', 'limit'):
+                    if key in a:
+                        args += ['--' + key, str(a[key])]
+                result = library.search(*args)
+            elif name == 'asset_fetch':
+                result = relative(library.fetch(str(a.get('id', '')), str(inside(a.get('folder', 'assets'))),
+                                                '--resolution', a.get('resolution', '1k')))
+            else:
+                result = relative(library.credits(str(inside(a.get('folder', 'assets')))))
+        except Exception as error:  # Network, license and validation errors go back to the agent
+            return {'content': [{'type': 'text', 'text': f'asset_error: {error}'}], 'isError': True}
+        return {'content': [{'type': 'text', 'text': json.dumps(result)}], 'structuredContent': result}
+
     def call_tool(name, arguments):
+        if library and name in ('asset_search', 'asset_fetch', 'asset_credits'):
+            return call_asset_tool(name, arguments)
         if name not in ops['ops']:
             raise LookupError(f'unknown tool: {name}')
         request = dict(arguments or {}, op=name)
