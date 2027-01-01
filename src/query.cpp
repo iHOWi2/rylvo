@@ -38,7 +38,8 @@ bool placementChanged(const Entity &a, const Entity &b) {
   return a.kind != b.kind || a.position.x != b.position.x || a.position.y != b.position.y ||
          a.position.z != b.position.z || a.scale != b.scale || a.asset != b.asset ||
          a.yaw != b.yaw || a.rotation.x != b.rotation.x || a.rotation.y != b.rotation.y ||
-         a.rotation.z != b.rotation.z || a.rotation.w != b.rotation.w;
+         a.rotation.z != b.rotation.z || a.rotation.w != b.rotation.w || a.clips != b.clips ||
+         a.variant != b.variant;
 }
 } // namespace
 
@@ -97,15 +98,17 @@ void Spatial::sync(const World &world) {
   for (const auto &[id, e] : world.entities) {
     auto found = bodies.find(id);
     double now = world.tick / 60.0;
+    auto model = e.kind == "model" ? world.models.at(e.asset) : nullptr;
     if (found != bodies.end() && !reseed && !placementChanged(found->second.entity, e) &&
-        (!found->second.cards || found->second.yaw == world.yaw) &&
+        found->second.model == model && (!found->second.cards || found->second.yaw == world.yaw) &&
         (e.clips.empty() || found->second.time == now))
       continue;
     Body body;
     body.entity = e;
     body.yaw = world.yaw;
-    if (e.kind == "model") {
-      const auto &model = *world.models.at(e.asset);
+    body.model = model;
+    if (model) {
+      const auto &model = *body.model;
       auto q = e.orientation();
       std::vector<Vec> posed; // Animated models are measured in their current pose.
       if (model.skinned() && !e.clips.empty()) {

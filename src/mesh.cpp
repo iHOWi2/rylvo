@@ -350,13 +350,15 @@ struct Builder {
     }
   }
 };
-unsigned entitySeed(const World &world, const std::string &id) {
+} // namespace
+unsigned proceduralSeed(const World &world, const std::string &id, const Entity &e) {
+  if (e.variant)
+    return unsigned(world.seed) + *e.variant;
   unsigned seed = world.seed;
   for (unsigned char c : id)
     seed = seed * 31u + c;
   return seed;
 }
-} // namespace
 Mesh geometry(const World &world, bool mobile, int &landscapeVertices) {
   Builder b{{}, std::mt19937(world.seed)};
   if (world.landscape && !mobile)
@@ -365,13 +367,13 @@ Mesh geometry(const World &world, bool mobile, int &landscapeVertices) {
   for (const auto &[id, e] : world.entities) {
     if (e.moving() != mobile)
       continue;
-    b.rng.seed(entitySeed(world, id));
+    b.rng.seed(proceduralSeed(world, id, e));
     b.place(e);
   }
   return std::move(b.mesh);
 }
 Mesh entityMesh(const World &world, const std::string &id, const Entity &entity) {
-  Builder b{{}, std::mt19937(entitySeed(world, id))};
+  Builder b{{}, std::mt19937(proceduralSeed(world, id, entity))};
   b.place(entity);
   return std::move(b.mesh);
 }

@@ -172,11 +172,14 @@ int Renderer::drawModels(const World &world, float aspect, float focal, float fl
     Vec low = model.low, high = model.high;
     if (model.skinned()) {
       auto &cached = poseCache[id];
-      if (cached.second.empty() || cached.first != clock) {
-        model.palette(model.layers(e.clips, clock), cached.second);
-        cached.first = clock;
+      if (cached.palette.empty() || cached.model != &model || cached.clock != clock ||
+          cached.clips != e.clips) {
+        model.palette(model.layers(e.clips, clock), cached.palette);
+        cached.model = &model;
+        cached.clips = e.clips;
+        cached.clock = clock;
       }
-      pose = &cached.second;
+      pose = &cached.palette;
       model.posedBounds(*pose, low, high);
     }
     auto center = (high + low) * (.5f * e.scale);
@@ -210,7 +213,9 @@ int Renderer::drawModels(const World &world, float aspect, float focal, float fl
       continue;
     batch.draw(p, depth, paletteTexture);
     modelInstances += int(batch.visible.size());
-    modelDraws += int(batch.model->parts.size());
+    // Skinned instances are drawn one by one (each has its own palette).
+    modelDraws += int(batch.model->parts.size() *
+                      (batch.model->skinned() ? batch.visible.size() : size_t(1)));
     triangles += int(batch.model->indices.size() / 3 * batch.visible.size());
   }
   return triangles;

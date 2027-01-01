@@ -805,6 +805,12 @@
               "maxItems": 16,
               "type": "array"
             },
+            "variant": {
+              "description": "Seed of a procedural shape (rock, island, tree...). Absent: derived from the entity id; rename and duplicate set it so the shape is kept.",
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            },
             "velocity": {
               "default": [
                 0,
@@ -908,7 +914,7 @@
           "const": "query"
         },
         "tag": {
-          "type": "string"
+          "description": "Echoed in the reply."
         },
         "center": {
           "items": {
@@ -919,6 +925,10 @@
           "maxItems": 3,
           "minItems": 3,
           "type": "array"
+        },
+        "has_tag": {
+          "description": "Only entities carrying this tag (the request tag field is the reply correlation id).",
+          "type": "string"
         },
         "kind": {
           "type": "string"

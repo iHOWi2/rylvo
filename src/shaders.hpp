@@ -208,7 +208,11 @@ void main(){
   if(skinned){
     mat4 m=bone(joints.x)*weights.x+bone(joints.y)*weights.y+bone(joints.z)*weights.z+bone(joints.w)*weights.w;
     rest=(m*vec4(position,1.)).xyz;
-    axis=mat3(m)*normal;
+    // Normals use the cofactor (inverse transpose up to scale) of the blended matrix,
+    // so non-uniform scale shades exactly like a static import.
+    mat3 a=mat3(m);
+    mat3 c=mat3(cross(a[1],a[2]),cross(a[2],a[0]),cross(a[0],a[1]));
+    axis=c*normal*(dot(a[0],c[0])<0.?-1.:1.);
   }
   point=rest*placement.w;
   point+=2.*cross(turn.xyz,cross(turn.xyz,point)+turn.w*point);

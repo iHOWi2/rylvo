@@ -18,16 +18,20 @@ VideoFormat videoFormat(const Json &request, const std::filesystem::path &file, 
                         int height);
 
 // An ffmpeg process fed raw RGBA frames through a pipe. Output goes to a temporary
-// sibling and is renamed over the target when finish() succeeds.
+// sibling and is renamed over the target only when finish() succeeds. Destroying an
+// unfinished encoder aborts: ffmpeg is stopped and only the temporary file is removed,
+// so an existing target survives any failure byte for byte.
 class Encoder {
 public:
   Encoder(const std::filesystem::path &file, int width, int height, double fps,
           const VideoFormat &format);
   ~Encoder();
   void write(const std::vector<unsigned char> &rgba); // Bottom row first
-  void finish();
+  void finish();         // Commit: waits for ffmpeg, then replaces the target
+  void abort() noexcept; // Discard this attempt; the target is left as it was
 
 private:
+  void stop(bool commit);
   struct Impl;
   std::unique_ptr<Impl> impl;
 };

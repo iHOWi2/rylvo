@@ -2,7 +2,32 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.10.0 · unreleased
+## 0.11.0 · unreleased
+
+Fixes from an external review of 0.9.0 (every finding was reproduced on 0.10.0 first; tests/regressions.py covers each one and fails on 0.10.0).
+
+### Changed (protocol 2)
+- query filters by entity tag with `has_tag`. `tag` on any request is only the reply correlation id (any JSON), as documented; before, query also read it as a filter, so a correlation tag hid entities and the MCP bridge silently dropped the filter.
+- AV1 and ProRes refuse `quality: lossless` (AV1 used to encode at CRF 1 while claiming lossless).
+
+### Fixed
+- A failed video recording deleted an existing file at the target path. The encoder now commits only on success; aborting stops ffmpeg and removes only its own temporary file.
+- PNG recordings were not transactional: a shorter take left frames of the previous one, and a failed take left partial frames. Takes are now staged and published whole.
+- Editor changes left stale caches, so the running session disagreed with a fresh one: the GPU pose after a same-tick clip change, CPU queries (look, pick, raycast, ground, query bounds) after clip changes or reload, Jolt collision shapes after reloading a model, and the drawing of entities whose animation tracks alone were patched. Caches now key on the model object and clip playback, and every patch invalidates the renderer.
+- bench and the desktop viewer stepped bodies without physics; they now advance time exactly like step and record (bench on a private copy with its own engine). Earlier bench figures for scenes with bodies measured rendering only.
+- record reported `ticks` one lower than the clock advanced when the last frame needed a lookahead tick (for example 5 frames at 239 fps).
+- A spline could carry the camera below the water or an entity outside the world, leaving a world that no longer loaded; positions are now clipped to the world's limits.
+- Rename and duplicate changed the shape of procedural entities (seeded by id). Entities take an optional `variant` seed; rename and duplicate set it so the shape is kept.
+- Normals of skinned and rigidly animated meshes under non-uniform scale were transformed by the matrix instead of its inverse transpose, so they shaded differently from the same mesh imported statically.
+- GPU animation froze at late ticks because the frame clock was a float; it is now double.
+- `model_draws` counted one draw for all instances of a skinned model; each instance is drawn separately.
+- Model memory accounting ignored animation and skeleton data, so the 256 MiB scene budget could be exceeded.
+- replay compared only success for version, render, bench and record; it now compares whole replies except timing and machine-specific fields.
+
+### Docs
+- docs/assets.md no longer says skeletal animation is unsupported, and says plainly that Blender conversion is static.
+
+## 0.10.0
 
 ### Added
 - Particle effects: entities of kind `effect` with presets smoke, steam, fire, sparks, splash, dust and fountain, every parameter overridable. Particles are a pure function of time (deterministic, exact at every frame, unaffected by undo), leave trails behind moving emitters, are reflected in the water, and are reported by `look`.

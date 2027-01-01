@@ -13,7 +13,7 @@ All queries run on a CPU copy of the rendered geometry and match GPU frames to w
 | `pick` | Ask what is under pixel (x, y) |
 | `project` | Find where world points land in the image (null if behind the camera) |
 | `raycast` | First hit along a ray: entity id or terrain/water, point, normal, distance; `ignore` skips ids |
-| `query` | Entities within a radius of a point, nearest first, with world bounds |
+| `query` | Entities within a radius of a point, nearest first, with world bounds; `kind` and `has_tag` filter |
 | `ground` | Height and surface at (x, z) before placing something |
 | `render` | A real frame; `"inline": true` returns it as an image, `"objects": true` adds the `look` list |
 

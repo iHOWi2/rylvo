@@ -37,8 +37,8 @@ Kinds: `boat`, `box`, `effect` (particles, see rylvo-effects), `island`, `pine`,
 - `undo` / `redo` (`steps`) revert or re-apply changes; `history` lists them. Every patch, place, step, record, batch, duplicate, remove, rename, restore and reload is one step; failed requests never change the world.
 - `batch` runs several requests as one all-or-nothing change: `{"op": "batch", "requests": [...]}`. Add `"dry_run": true` to preview the resulting changes (a JSON Patch list) without applying them.
 - `diff` shows what changed since a checkpoint or the previous step.
-- `duplicate` (with `offset`), `remove` and `rename` (updates look_at, follow and tracks) save hand-written patches.
-- Entities take `tags` (filter with `query {"tag": ...}`) and free `meta` JSON for game state or notes.
+- `duplicate` (with `offset`), `remove` and `rename` (updates look_at, follow and tracks) save hand-written patches. Procedural rocks, islands and trees keep their exact shape: both set the entity `variant` seed (set `variant` yourself for a different shape).
+- Entities take `tags` (filter with `query {"has_tag": ...}`; `tag` on any request is only echoed back) and free `meta` JSON for game state or notes.
 - `rylvo serve scene.json --journal log.jsonl` records a session; `rylvo replay scene.json log.jsonl` re-runs it and reports any difference.
 
 ## Errors are instructions

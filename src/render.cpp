@@ -258,8 +258,8 @@ int Renderer::Batch::draw(const World &world, float aspect, float focal, float f
     glDrawArrays(GL_TRIANGLES, first, count);
   return total / 3;
 }
-void Renderer::frame(const World &world, int w, int h, float seconds, bool moved) {
-  clock = seconds >= 0 ? seconds : world.tick / 60.f;
+void Renderer::frame(const World &world, int w, int h, double seconds, bool moved) {
+  clock = seconds >= 0 ? seconds : world.tick / 60.0;
   // Anchor the shadow map to the same grid from any camera path.
   Vec origin{4 * std::round(world.camera.x / 4), 0, 4 * std::round(world.camera.z / 4)};
   bool updateShadow = lastTick < 0 || origin.x != shadowEye.x || origin.z != shadowEye.z ||
@@ -373,7 +373,7 @@ void Renderer::frame(const World &world, int w, int h, float seconds, bool moved
     glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
   glDepthFunc(GL_LEQUAL);
   glUseProgram(sky);
-  glUniform1f(glGetUniformLocation(sky, "time"), seconds >= 0 ? seconds : world.tick / 60.f);
+  glUniform1f(glGetUniformLocation(sky, "time"), float(clock));
   glBindTexture(GL_TEXTURE_2D, mirror.texture);
   glBindVertexArray(scenery.vao);
   glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -475,7 +475,7 @@ std::vector<unsigned char> encodePng(int w, int h, const unsigned char *rgba, bo
     throw std::runtime_error("PNG encoding failed");
   return png;
 }
-void Renderer::still(const World &world, int w, int h, float seconds, bool moved,
+void Renderer::still(const World &world, int w, int h, double seconds, bool moved,
                      std::vector<unsigned char> &rgba) {
   frame(world, w, h, seconds, moved);
   rgba.resize(size_t(w) * size_t(h) * 4);
@@ -496,7 +496,7 @@ const char *Renderer::gpu() const {
   return reinterpret_cast<const char *>(glGetString(GL_RENDERER));
 }
 Json Renderer::capture(const World &world, int w, int h, const std::string &file, int repetitions,
-                       bool sweep, bool encode) {
+                       bool sweep, bool encode, const std::function<void(World &, int)> &advance) {
   bool still = !file.empty() || encode; // A still image, not a benchmark
   using clock = std::chrono::steady_clock;
   auto simulated = world;
@@ -505,8 +505,12 @@ Json Renderer::capture(const World &world, int w, int h, const std::string &file
   checkGL("warm-up");
   auto start = clock::now();
   for (int i = 0; i < repetitions; i++) {
-    if (!still)
-      simulated.step(1);
+    if (!still) {
+      if (advance)
+        advance(simulated, 1);
+      else
+        simulated.step(1);
+    }
     if (sweep) {
       float travel = std::sin(6.2831853f * (i + 1) / repetitions);
       simulated.yaw = world.yaw + 12 * travel;
@@ -555,7 +559,7 @@ Json Renderer::capture(const World &world, int w, int h, const std::string &file
   return stats;
 }
 #ifndef __ANDROID__
-void Renderer::play(World &world) {
+void Renderer::play(World &world, const std::function<void(World &, int)> &advance) {
   auto *window = context.window;
   auto down = [&](int k) { return glfwGetKey(window, k) == GLFW_PRESS; };
   double prev = glfwGetTime(), left = 0;
@@ -572,7 +576,7 @@ void Renderer::play(World &world) {
                    right * (dt * 7 * (down(GLFW_KEY_D) - down(GLFW_KEY_A)));
     left += dt * 60;
     if (left >= 1) {
-      world.step(int(left));
+      advance(world, int(left));
       left -= int(left);
     }
     int w, h;
