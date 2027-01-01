@@ -2,9 +2,10 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.5.0 · unreleased
+## 0.6.0 · unreleased
 
 ### Added
+- `record` and `rylvo record`: video of the simulation through ffmpeg, H.264, H.265, AV1, VP9 or ProRes in MP4, MKV, MOV or WebM, up to 8192x4320 and 240 fps, quality presets or CRF, 10-bit, linear-light supersampling, or numbered PNG frames without ffmpeg. Frames are taken at exact times with motion interpolated between ticks, and the world advances exactly as with `step`. See docs/video.md.
 - Rigid-body physics with Jolt Physics 5.3 (cross-platform deterministic, single-threaded): entities with a `body` fall, collide, tumble and float. Buoyancy by submerged volume, water drag and wave damping, a seabed, kinematic pushers, per-kind densities, and contacts with impact speeds in the `step` reply. Scene-wide `physics` settings.
 - `rotation` quaternions for every entity, drawn by the renderer (models via a quaternion instance attribute), seen by spatial queries and simulated by physics; `angular_velocity` for bodies.
 - `rylvo mcp`: a Model Context Protocol server (stdio, standard-library Python) exposing every op as a tool with its JSON Schema, renders as images, and the scene and its schema as resources. File access is confined to the scene folder by default. See docs/mcp.md.

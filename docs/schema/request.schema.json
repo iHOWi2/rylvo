@@ -669,6 +669,101 @@
       "additionalProperties": false,
       "properties": {
         "op": {
+          "const": "record"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "bit_depth": {
+          "description": "10-bit for h265, av1 and vp9; prores is always 10-bit.",
+          "enum": [
+            8,
+            10
+          ]
+        },
+        "codec": {
+          "description": "Default from the extension: h264 for .mp4/.mkv/.mov, vp9 for .webm, png for a folder.",
+          "enum": [
+            "h264",
+            "h265",
+            "av1",
+            "vp9",
+            "prores",
+            "png"
+          ]
+        },
+        "file": {
+          "description": "Output .mp4, .mkv, .mov or .webm file, or a folder for codec png.",
+          "minLength": 1,
+          "type": "string"
+        },
+        "fps": {
+          "default": 30,
+          "maximum": 240,
+          "minimum": 1,
+          "type": "number"
+        },
+        "frames": {
+          "maximum": 432000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "height": {
+          "default": 720,
+          "maximum": 8192,
+          "minimum": 16,
+          "type": "integer"
+        },
+        "quality": {
+          "anyOf": [
+            {
+              "enum": [
+                "draft",
+                "standard",
+                "high",
+                "lossless"
+              ]
+            },
+            {
+              "maximum": 63,
+              "minimum": 0,
+              "type": "integer"
+            }
+          ],
+          "description": "draft, standard (default), high, lossless, or a CRF number (lower is better)."
+        },
+        "seconds": {
+          "description": "Duration; give seconds or frames.",
+          "maximum": 3600,
+          "minimum": 0.001,
+          "type": "number"
+        },
+        "supersample": {
+          "default": 1,
+          "description": "Render at N times the size and average in linear light for smoother edges.",
+          "maximum": 4,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "width": {
+          "default": 1280,
+          "maximum": 8192,
+          "minimum": 16,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "op",
+        "file"
+      ],
+      "type": "object",
+      "title": "record",
+      "description": "Render a video of the simulation with the GPU and encode it with ffmpeg: MP4, MKV, MOV or WebM up to 8192x4320 and 240 fps, or numbered PNG frames in a folder (codec png, no ffmpeg needed). Frames are taken at exact times k/fps; motion between 60 Hz ticks is interpolated, so high frame rates are smooth. The world advances by the recorded duration with physics, exactly like step. Long or large videos take a while: 8K on a software GPU needs seconds per frame."
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
           "const": "reload"
         },
         "tag": {

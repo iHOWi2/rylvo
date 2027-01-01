@@ -23,7 +23,9 @@ Start with look (what the camera sees) or inspect (the scene). Use ground to fin
 sight and pixels. Change the world with patch (JSON Merge Patch) or place. Take a checkpoint before
 experiments and restore it to roll back. render returns the frame as an image.
 Entities with a "body" are simulated rigid bodies: they fall, collide, tumble and float by their
-submerged volume; step reports their contacts. Moving entities without a body push bodies."""
+submerged volume; step reports their contacts. Moving entities without a body push bodies.
+record renders the simulation to a video file (MP4, WebM, MOV, MKV or PNG frames); try a short,
+small draft first, then raise size, fps and quality."""
 
 
 def log(*parts):

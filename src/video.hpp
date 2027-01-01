@@ -1,0 +1,38 @@
+#pragma once
+#include "world.hpp"
+#include <filesystem>
+#include <memory>
+#include <vector>
+
+namespace rylvo {
+// How a recording is encoded, resolved from a record request.
+struct VideoFormat {
+  std::string codec;   // h264, h265, av1, vp9, prores or png (numbered frames in a folder)
+  std::string quality; // draft, standard, high, lossless or crf
+  int crf = 0, bitDepth = 8;
+  std::vector<std::string> arguments; // ffmpeg output options
+  Json describe() const;
+};
+// Validates codec, quality, bit_depth and the container implied by file's extension.
+VideoFormat videoFormat(const Json &request, const std::filesystem::path &file, int width,
+                        int height);
+
+// An ffmpeg process fed raw RGBA frames through a pipe. Output goes to a temporary
+// sibling and is renamed over the target when finish() succeeds.
+class Encoder {
+public:
+  Encoder(const std::filesystem::path &file, int width, int height, double fps,
+          const VideoFormat &format);
+  ~Encoder();
+  void write(const std::vector<unsigned char> &rgba); // Bottom row first
+  void finish();
+
+private:
+  struct Impl;
+  std::unique_ptr<Impl> impl;
+};
+
+// Averages factor x factor blocks in linear light.
+void downsample(const std::vector<unsigned char> &in, int width, int height, int factor,
+                std::vector<unsigned char> &out);
+} // namespace rylvo
