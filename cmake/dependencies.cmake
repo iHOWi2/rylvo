@@ -24,6 +24,24 @@ header(miniaudio.h mackron/miniaudio/0.11.22/miniaudio.h
   9019743287e443c55e5737a7297f38e5e358561701d6db2d905afb114390c410)
 header(stb_vorbis.c nothings/stb/6b5799bae8a1fe3792691ef4b72ae26434c3e799/stb_vorbis.c
   97a8febc738e6a29fafc8d8bc557c7f17ad3db7ba6544485f59395cc6008b764)
+header(stb_truetype.h nothings/stb/6b5799bae8a1fe3792691ef4b72ae26434c3e799/stb_truetype.h
+  428cfe93520f2aed5e413a220b0db5bba5b17e2ebe5a64e4a8efa9eeeb67ec5f)
+# HUD fonts (SIL Open Font License 1.1, see licenses/fonts), embedded as byte arrays.
+set(fonts google/fonts/d50d12f162efc7bde4ce60f64b03949c56c9f317/ofl)
+header(fonts/Rubik.ttf ${fonts}/rubik/Rubik%5Bwght%5D.ttf
+  1b3a7437ba2af80e465e773ed60c5036d1ba6ace492d89046dbcf18fb31e4e88)
+header(fonts/RussoOne.ttf ${fonts}/russoone/RussoOne-Regular.ttf
+  bc0abcc660bd8b7ad3000ecb2898a27c58a29a50f7ec81652fa12e75148d09df)
+function(embed name file)
+  set(out "${headers}/fonts/${name}.inc")
+  if(NOT EXISTS "${out}" OR "${file}" IS_NEWER_THAN "${out}")
+    file(READ "${file}" hex HEX)
+    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," hex "${hex}")
+    file(WRITE "${out}" "${hex}")
+  endif()
+endfunction()
+embed(rubik "${headers}/fonts/Rubik.ttf")
+embed(russo "${headers}/fonts/RussoOne.ttf")
 header(glad/gl.h glfw/glfw/3.4/deps/glad/gl.h
   372d175f3d334c59357828f01893fb140605ded6a285bf2977dcb0b9ee3b39ea)
 if(ANDROID)

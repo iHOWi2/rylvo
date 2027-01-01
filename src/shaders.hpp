@@ -483,4 +483,58 @@ void main(){
   pixel=vec4(clamp(c,0.,1.),1.);
 }
 )glsl";
+
+// HUD: rounded rectangles (SDF), SDF text and images, in pixel coordinates.
+constexpr auto hudVertex = R"glsl(
+layout(location=0) in vec2 aPos;
+layout(location=1) in vec2 aUv;
+layout(location=2) in vec4 aColor;
+layout(location=3) in vec4 aBorder;
+layout(location=4) in vec4 aParams; // mode, radius | outline, border width, softness
+layout(location=5) in vec2 aSize;
+uniform vec2 hudScreen;
+out vec2 vUv;
+out vec4 vColor, vBorder, vParams;
+out vec2 vSize;
+void main(){
+  vUv=aUv; vColor=aColor; vBorder=aBorder; vParams=aParams; vSize=aSize;
+  gl_Position=vec4(aPos.x/hudScreen.x*2.-1.,1.-aPos.y/hudScreen.y*2.,0.,1.);
+}
+)glsl";
+constexpr auto hudFragment = R"glsl(
+in vec2 vUv;
+in vec4 vColor, vBorder, vParams;
+in vec2 vSize;
+uniform sampler2D hudAtlas, hudImage;
+out vec4 pixel;
+void main(){
+  int mode=int(vParams.x+.5);
+  if(mode==1){ // SDF text with optional outline
+    float d=texture(hudAtlas,vUv).r;
+    float w=max(fwidth(d)*.7,1e-3);
+    float t=.5-vParams.z; // Weight: a lower threshold makes strokes bolder
+    float fill=smoothstep(t-w,t+w,d);
+    float o=vParams.y;
+    if(o>0.){
+      float edge=smoothstep(t-o-w,t-o+w,d);
+      vec4 c=mix(vBorder,vColor,fill);
+      pixel=vec4(c.rgb,c.a*edge);
+    }else
+      pixel=vec4(vColor.rgb,vColor.a*fill);
+  }else if(mode==2){
+    pixel=texture(hudImage,vUv)*vColor;
+  }else{ // Rounded rectangle: fill, border, soft edge
+    vec2 p=(vUv-.5)*vSize;
+    float r=min(vParams.y,min(vSize.x,vSize.y)*.5);
+    vec2 q=abs(p)-vSize*.5+r;
+    float d=length(max(q,0.))+min(max(q.x,q.y),0.)-r;
+    float soft=max(vParams.w,1.);
+    float a=1.-smoothstep(-soft*.5,soft*.5,d);
+    vec4 c=vColor;
+    if(vParams.z>0.)
+      c=mix(vColor,vBorder,smoothstep(-vParams.z-.5,-vParams.z+.5,d));
+    pixel=vec4(c.rgb,c.a*a);
+  }
+}
+)glsl";
 } // namespace rylvo::shaders

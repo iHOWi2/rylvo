@@ -80,10 +80,11 @@ const std::map<std::string, std::vector<std::string>> &operations() {
       {"patch", {"data"}},
       {"step", {"frames"}},
       {"save", {"file"}},
-      {"render", {"file", "width", "height", "inline", "objects"}},
+      {"render", {"file", "width", "height", "inline", "objects", "hud"}},
       {"record",
        {"file", "width", "height", "fps", "seconds", "frames", "codec", "quality", "bit_depth",
-        "supersample", "audio", "input"}},
+        "supersample", "audio", "input", "hud"}},
+      {"hud", {"width", "height"}},
       {"listen", {"file", "id", "seconds", "spectrogram", "save"}},
       {"input", {"actions", "frames", "look", "sequence", "hold"}},
       {"raycast", {"origin", "direction", "range", "water", "ignore"}},
@@ -561,6 +562,7 @@ struct Session {
     if (static_cast<long long>(rw) * rh > 67108864)
       throw Error("limit", "width x height x supersample^2 is limited to 67108864 pixels");
     auto &r = gpu();
+    r.showHud = !cmd.contains("hud") || flag(cmd, "hud");
     if (std::max(rw, rh) > r.maxSize())
       throw Error("limit", "this GPU renders at most " + std::to_string(r.maxSize()) +
                                " pixels per side; lower the size or supersample");
@@ -1144,6 +1146,30 @@ struct Session {
       return listen(cmd);
     if (op == "input")
       return input(cmd);
+    if (op == "hud") { // The HUD as laid out for a frame size: what a player would read
+      auto [w, h] = frameSize(cmd);
+      auto list = Json::array();
+      for (const auto &item : layoutHud(world, w, h)) {
+        Json e = {
+            {"name", item.name},
+            {"type", item.type},
+            {"rect",
+             {std::round(item.x), std::round(item.y), std::round(item.w), std::round(item.h)}}};
+        if (!item.text.empty())
+          e["text"] = item.text;
+        if (item.type == "bar")
+          e.update({{"value", item.value},
+                    {"max", item.max},
+                    {"fraction", std::clamp(item.value / item.max, 0.0, 1.0)}});
+        if (item.type == "button")
+          e.update({{"action", item.element->action}, {"pressed", item.pressed}});
+        if (item.type == "joystick")
+          e.update({{"actions", {item.element->actionX, item.element->actionY}},
+                    {"deflection", {item.knobX, -item.knobY}}});
+        list.push_back(e);
+      }
+      return {{"width", w}, {"height", h}, {"theme", world.hud.theme}, {"elements", list}};
+    }
     if (op == "model") {
       try {
         return Model(confine(world.folder / text(cmd, "file"))).info();
@@ -1204,6 +1230,7 @@ struct Session {
           throw Error("gpu_unavailable", error.what());
         }
       }
+      renderer->showHud = !cmd.contains("hud") || flag(cmd, "hud");
       // A benchmark steps its own copy of the world with its own physics engine, the
       // same way step and record do, and leaves the session untouched.
       Physics bench;

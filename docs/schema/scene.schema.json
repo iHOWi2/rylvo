@@ -1539,6 +1539,369 @@
       },
       "type": "object"
     },
+    "hud": {
+      "additionalProperties": false,
+      "description": "Heads-up display over every frame (after grading): themed text, bars, images, panels, crosshairs and on-screen buttons and joysticks, laid out in a 1080-pixel-tall space with anchors and a safe area. The hud op reports the layout.",
+      "properties": {
+        "elements": {
+          "additionalProperties": {
+            "additionalProperties": false,
+            "properties": {
+              "accent": {
+                "description": "Pressed buttons, joystick knob",
+                "items": {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 3,
+                "type": "array"
+              },
+              "action": {
+                "description": "Button: the control action it holds",
+                "type": "string"
+              },
+              "action_x": {
+                "type": "string"
+              },
+              "action_y": {
+                "type": "string"
+              },
+              "align": {
+                "enum": [
+                  "left",
+                  "center",
+                  "right"
+                ]
+              },
+              "anchor": {
+                "enum": [
+                  "top_left",
+                  "top",
+                  "top_right",
+                  "left",
+                  "center",
+                  "right",
+                  "bottom_left",
+                  "bottom",
+                  "bottom_right"
+                ]
+              },
+              "background": {
+                "description": "Panels, bars, buttons",
+                "items": {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 3,
+                "type": "array"
+              },
+              "border_color": {
+                "items": {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 3,
+                "type": "array"
+              },
+              "border_width": {
+                "maximum": 40,
+                "minimum": 0,
+                "type": "number"
+              },
+              "file": {
+                "description": "Image: PNG or JPEG",
+                "type": "string"
+              },
+              "fill": {
+                "description": "Bar fill",
+                "items": {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 3,
+                "type": "array"
+              },
+              "font": {
+                "description": "body (Rubik), display (Russo One) or a .ttf/.otf path",
+                "type": "string"
+              },
+              "height": {
+                "maximum": 8000,
+                "minimum": 0,
+                "type": "number"
+              },
+              "label": {
+                "description": "Text on a bar or button ({templates} allowed)",
+                "type": "string"
+              },
+              "layer": {
+                "default": 0,
+                "maximum": 100,
+                "minimum": -100,
+                "type": "integer"
+              },
+              "max": {
+                "default": 100,
+                "maximum": 1000000000.0,
+                "minimum": 1e-06,
+                "type": "number"
+              },
+              "offset": {
+                "description": "[x, y] HUD pixels from the anchor (x right, y down)",
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 2,
+                "minItems": 2,
+                "type": "array"
+              },
+              "opacity": {
+                "default": 1,
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "outline": {
+                "description": "Text outline thickness",
+                "maximum": 0.3,
+                "minimum": 0,
+                "type": "number"
+              },
+              "outline_color": {
+                "items": {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 3,
+                "type": "array"
+              },
+              "panel": {
+                "description": "Text on a panel",
+                "type": "boolean"
+              },
+              "radius": {
+                "description": "Corner radius in HUD pixels",
+                "maximum": 500,
+                "minimum": 0,
+                "type": "number"
+              },
+              "shadow": {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "shape": {
+                "enum": [
+                  "dot",
+                  "cross",
+                  "circle"
+                ]
+              },
+              "size": {
+                "description": "Text size or crosshair size",
+                "maximum": 400,
+                "minimum": 4,
+                "type": "number"
+              },
+              "text": {
+                "description": "Text with {templates}: {tick}, {time}, {seconds}, {id.meta.key}, {id.position.x}, {id.speed}, {x|fallback}",
+                "type": "string"
+              },
+              "text_color": {
+                "items": {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 3,
+                "type": "array"
+              },
+              "type": {
+                "enum": [
+                  "text",
+                  "bar",
+                  "image",
+                  "panel",
+                  "button",
+                  "joystick",
+                  "crosshair"
+                ]
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
+                "description": "Bar value: a number or {template}"
+              },
+              "visible": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "string"
+                  }
+                ],
+                "description": "true, false or a {template} (empty, 0, false hide)"
+              },
+              "weight": {
+                "description": "Text boldness",
+                "maximum": 0.2,
+                "minimum": -0.2,
+                "type": "number"
+              },
+              "width": {
+                "maximum": 8000,
+                "minimum": 0,
+                "type": "number"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "type": "object"
+          },
+          "maxProperties": 256,
+          "type": "object"
+        },
+        "safe_area": {
+          "default": 24,
+          "description": "Margin from the screen edges in HUD pixels",
+          "maximum": 200,
+          "minimum": 0,
+          "type": "number"
+        },
+        "style": {
+          "additionalProperties": false,
+          "description": "Overrides the theme for every element",
+          "properties": {
+            "accent": {
+              "description": "Pressed buttons, joystick knob",
+              "items": {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "maxItems": 4,
+              "minItems": 3,
+              "type": "array"
+            },
+            "background": {
+              "description": "Panels, bars, buttons",
+              "items": {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "maxItems": 4,
+              "minItems": 3,
+              "type": "array"
+            },
+            "border_color": {
+              "items": {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "maxItems": 4,
+              "minItems": 3,
+              "type": "array"
+            },
+            "border_width": {
+              "maximum": 40,
+              "minimum": 0,
+              "type": "number"
+            },
+            "fill": {
+              "description": "Bar fill",
+              "items": {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "maxItems": 4,
+              "minItems": 3,
+              "type": "array"
+            },
+            "font": {
+              "description": "body (Rubik), display (Russo One) or a .ttf/.otf path",
+              "type": "string"
+            },
+            "outline": {
+              "description": "Text outline thickness",
+              "maximum": 0.3,
+              "minimum": 0,
+              "type": "number"
+            },
+            "outline_color": {
+              "items": {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "maxItems": 4,
+              "minItems": 3,
+              "type": "array"
+            },
+            "radius": {
+              "description": "Corner radius in HUD pixels",
+              "maximum": 500,
+              "minimum": 0,
+              "type": "number"
+            },
+            "shadow": {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            "text_color": {
+              "items": {
+                "maximum": 1,
+                "minimum": 0,
+                "type": "number"
+              },
+              "maxItems": 4,
+              "minItems": 3,
+              "type": "array"
+            },
+            "weight": {
+              "description": "Text boldness",
+              "maximum": 0.2,
+              "minimum": -0.2,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "theme": {
+          "default": "clean",
+          "enum": [
+            "clean",
+            "scifi",
+            "fantasy",
+            "cartoon",
+            "minimal"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "landscape": {
       "default": true,
       "description": "Draw the distant mountain landscape. It is also solid ground for bodies.",

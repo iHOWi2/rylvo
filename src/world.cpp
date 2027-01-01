@@ -695,9 +695,9 @@ int integer(const Json &v, int lo, int hi, const std::string &path) {
 }
 
 World World::parse(const Json &j, const fs::path &folder, const World *cache) {
-  fields(j, {"camera",   "yaw",      "pitch",     "roll",    "sun",       "daylight", "fov",
-             "seed",     "tick",     "landscape", "physics", "weather",   "sky",      "grade",
-             "triggers", "controls", "look_at",   "follow",  "animation", "entities"},
+  fields(j, {"camera",   "yaw",      "pitch",     "roll",    "sun",     "daylight",  "fov",
+             "seed",     "tick",     "landscape", "physics", "weather", "sky",       "grade",
+             "triggers", "controls", "hud",       "look_at", "follow",  "animation", "entities"},
          "");
   auto landscape = optional(j, "landscape");
   if (landscape && !landscape->is_boolean())
@@ -843,6 +843,8 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
     parseTriggers(*triggers, w);
   if (auto controls = optional(j, "controls"))
     w.controls = parseControls(*controls, w);
+  if (auto hud = optional(j, "hud"))
+    w.hud = parseHud(*hud, folder, cache ? &cache->hud : nullptr);
   if (auto grade = optional(j, "grade"))
     w.grade = parseGrade(*grade, folder, cache ? &cache->grade : nullptr);
   if (auto sky = optional(j, "sky")) {
@@ -1016,6 +1018,8 @@ Json World::snapshot(const fs::path &output) const {
     scene["triggers"] = triggerSnapshot(*this);
   if (controls.active())
     scene["controls"] = controlsSnapshot(controls);
+  if (!hud.source.is_null())
+    scene["hud"] = hud.source;
   if (!grade.source.is_null()) {
     scene["grade"] = grade.source;
     if (grade.source.contains("lut") && !output.empty())

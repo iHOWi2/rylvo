@@ -6,6 +6,7 @@
 #include <map>
 #include <vector>
 #include <nlohmann/json.hpp>
+#include <array>
 #include <optional>
 #include <set>
 #include <stdexcept>
@@ -87,6 +88,34 @@ struct Controls {
   float value(const std::string &action) const; // With the dead zone applied
   Quat facing() const;                          // Rotation for the player's heading
 };
+// HUD look: colours (RGBA), border, corner radius, shadow, text outline and font.
+struct HudStyle {
+  std::array<float, 4> text{1, 1, 1, 1}, accent{.3f, .7f, 1, 1}, background{0, 0, 0, .4f},
+      border{1, 1, 1, .8f}, fill{.9f, .25f, .25f, 1}, outlineColor{0, 0, 0, 1};
+  float borderWidth = 0, radius = 10, shadow = .3f, outline = 0, weight = .06f;
+  std::string font = "body"; // body, display or a font file
+};
+struct HudElement {
+  std::string name, type, text, label, value, action, actionX, actionY, file, visible,
+      align = "left", shape = "cross";
+  int anchor = 0, layer = 0;
+  float offsetX = 0, offsetY = 0, width = 0, height = 0, size = 36, max = 100, opacity = 1;
+  bool panel = false;
+  HudStyle style;
+};
+struct Font;
+struct Pixels;
+// The heads-up display drawn over every frame: elements in 1080-pixel-tall HUD units.
+struct Hud {
+  Json source; // The validated "hud" object (null: none)
+  std::string theme = "clean";
+  HudStyle style;
+  float safe = 24;
+  std::vector<HudElement> elements; // By layer, then name
+  std::map<std::string, std::shared_ptr<const Font>> fonts;
+  std::map<std::string, std::shared_ptr<const Pixels>> images;
+};
+Hud parseHud(const Json &j, const std::filesystem::path &folder, const Hud *cache);
 // A particle emitter (kind "effect"). Particles are a pure function of time, so effects
 // are deterministic, undoable and exact at any frame time.
 struct Effect {
@@ -270,6 +299,7 @@ struct World {
   float skyRotation = 0, skyExposure = 0;
   Grade grade = {};
   Controls controls = {};
+  Hud hud = {};
   // Reads the held inputs for one tick: looking, movement intent, fly camera, presses.
   void controlTick();
   // Puts the camera where the control scheme wants it (called by animate).
