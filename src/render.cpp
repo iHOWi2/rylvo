@@ -416,8 +416,9 @@ Json Renderer::capture(const World &world, int w, int h, const std::string &file
     if (glGetError() != GL_NO_ERROR)
       throw std::runtime_error("readback failed");
     stbi_flip_vertically_on_write(1);
-    if (!stbi_write_png(file.c_str(), w, h, 4, data.data(), w * 4))
-      throw std::runtime_error("cannot write " + file);
+    replaceFile(file, [&](const std::filesystem::path &path) {
+      return stbi_write_png(path.string().c_str(), w, h, 4, data.data(), w * 4) != 0;
+    });
     stats["file"] = file;
   }
   return stats;

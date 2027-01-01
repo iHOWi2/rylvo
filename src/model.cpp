@@ -218,6 +218,19 @@ Model::Model(const fs::path &source) try {
     require(parsed.ec == std::errc{} && parsed.ptr == end, "expected #node-index");
   }
   auto path = source.parent_path() / name.substr(0, hash);
+  if (!fs::exists(path)) {
+    // Packages from "rylvo assets fetch ID FOLDER RES" live in FOLDER/ID-RES/.
+    auto package = path.parent_path().filename().string();
+    auto dash = package.rfind('-');
+    std::string hint;
+    if (dash != std::string::npos && dash > 0 && path.filename() == "model.gltf") {
+      auto resolution = package.substr(dash + 1);
+      if (resolution == "1k" || resolution == "2k" || resolution == "4k")
+        hint = "; download it with: rylvo assets fetch " + package.substr(0, dash) + " " +
+               path.parent_path().parent_path().lexically_normal().string() + " " + resolution;
+    }
+    throw Error("not_found", "missing file " + path.lexically_normal().string() + hint);
+  }
   auto file = readFile(path, 128u << 20);
   cgltf_options options{};
   cgltf_data *data = nullptr;
@@ -280,6 +293,8 @@ Model::Model(const fs::path &source) try {
     low = {std::min(low.x, p.x), std::min(low.y, p.y), std::min(low.z, p.z)};
     high = {std::max(high.x, p.x), std::max(high.y, p.y), std::max(high.z, p.z)};
   }
+} catch (const Error &) {
+  throw;
 } catch (const std::exception &error) {
   throw std::runtime_error(source.string() + ": " + error.what());
 }

@@ -19,6 +19,34 @@ with tempfile.TemporaryDirectory() as tmp:
             return result.get('result')
 
         start = request('inspect')
+
+        def raw(line):
+            print(line, file=proc.stdin, flush=True)
+            return json.loads(proc.stdout.readline())
+
+        info = request('version')
+        assert info['engine'] == 'rylvo' and info['protocol'] == 1 and 'render' in info['ops']
+        # Blank lines are ignored; every other line gets exactly one reply.
+        reply = raw('\n{"op":"inspect","id":"skiff","tag":{"n":1}}')
+        assert reply['ok'] and reply['tag'] == {'n': 1}
+        for line, code in (('5', 'invalid_request'), ('{bad', 'parse_error'),
+                           ('{"op":"rendr"}', 'unknown_op'),
+                           ('{"op":"step","frames":1,"extra":1}', 'invalid_request'),
+                           ('{"op":"inspect","id":"nope","tag":"t"}', 'not_found'),
+                           ('{"op":"step","frames":1e9}', 'invalid_field')):
+            reply = raw(line)
+            assert not reply['ok'] and reply['code'] == code, (line, reply)
+            assert reply.get('tag') == ('t' if '"tag"' in line else None)
+        for entity, path in (({'kind': 'box', 'position': [0, 0, 0], 'scale': 500}, 'scale'),
+                             ({'kind': 'box', 'position': [0, 0, 0], 'velocty': [1, 0, 0]},
+                              'velocty'),
+                             ({'kind': 'oak', 'position': [0, 0, 0]}, 'kind'),
+                             ({'kind': 'box'}, 'position'),
+                             ({'kind': 'box', 'position': [0, 'x', 0]}, 'position[1]')):
+            reply = raw(json.dumps({'op': 'patch', 'data': {'entities': {'x': entity}}}))
+            assert reply['code'] == 'invalid_field', reply
+            assert reply['error'].startswith('entities.x.' + path + ':'), reply
+        assert request('inspect') == start
         request('patch', False, data={'seed': 88, 'entities': {'bad': {'kind': 'oak'}}})
         request('patch', False, data={'fov': 19})
         request('patch', False, data={'daylight': 1.1})
@@ -30,6 +58,8 @@ with tempfile.TemporaryDirectory() as tmp:
         final = request('inspect', id='skiff')['position']
         assert abs(final[0] + 2.22) < 0.0001
         request('save', file='next.json')
+        request('save', file='next.json')  # Replacing an existing file is atomic.
+        assert not list(Path(tmp).glob('*.rylvo-tmp'))
         if '--gpu' in sys.argv:
             before = request('inspect')
             request('bench', frames=10, width=320, height=180)
@@ -77,6 +107,13 @@ with tempfile.TemporaryDirectory() as tmp:
     assert json.loads(output)['result']['position'] == final
     saved = json.loads((Path(tmp) / 'next.json').read_text())
     assert saved['daylight'] == 0.75 and saved['fov'] == 38
+    version = subprocess.run([exe, '--version'], capture_output=True, text=True)
+    assert version.returncode == 0 and version.stdout.startswith('rylvo ')
+    for args, code in ((['assets'], 'invalid_request'), (['frobnicate', scene], 'unknown_op'),
+                       (['inspect', 'missing.json'], 'io_error'),
+                       (['step', scene, 'many', 'bad.json'], 'invalid_request')):
+        run = subprocess.run([exe, *args], cwd=tmp, capture_output=True, text=True)
+        assert run.returncode and json.loads(run.stdout)['code'] == code, (args, run.stdout)
     bad = subprocess.run([exe, 'step', scene, '-1', 'bad.json'], cwd=tmp, capture_output=True)
     assert bad.returncode and not json.loads(bad.stdout)['ok']
     assert not (Path(tmp) / 'bad.json').exists()

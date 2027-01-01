@@ -1,8 +1,8 @@
-# Rylvo 0.3 · local agent protocol
+# Rylvo 0.3 · local agent protocol (protocol 1)
 
 `rylvo serve SCENE` reads UTF-8 JSON objects from stdin until EOF. One line in, one line out, in order. The renderer is initialized on first capture. Output paths are relative to the process working directory; model paths are relative to the original scene directory. `save` and `render` write to the given path, replacing an existing file; use a dedicated output directory.
 
-Success: `{"ok":true,"result":...}`. Failure: `{"ok":false,"error":"..."}`. A malformed request does not terminate the session. One-shot CLI errors also have a nonzero exit status.
+Success: `{"ok":true,"result":...}`. Failure: `{"ok":false,"error":"...","code":"..."}` (see [errors](#errors-tags-and-discovery)). A malformed request does not terminate the session. One-shot CLI errors also have a nonzero exit status.
 
 | JSON `op` | Request fields | CLI equivalent | Result |
 |---|---|---|---|
@@ -16,6 +16,7 @@ Success: `{"ok":true,"result":...}`. Failure: `{"ok":false,"error":"..."}`. A ma
 | `model` | `file` (scene-relative, optional `#N`) | `assets inspect FILE` (working-directory-relative) | Model bounds, counts, bytes and node list |
 | `place` | `id`, complete `entity` | `place SCENE ID KIND_OR_FILE X Y Z SCALE YAW OUT` | Tick and entity count |
 | `reload` | none | session only | Reread models; tick and entity count |
+| `version` | none | `version` | Engine and protocol versions, ops, kinds and limits |
 
 `patch` applies JSON Merge Patch to a copy of the current snapshot, then validates before committing. Arrays replace whole arrays. Use `null` to remove an entity. Example:
 
@@ -48,3 +49,27 @@ Default output is 1280×720. Each dimension is 16–4096 pixels, up to 8,388,608
 - `bench` steps a copy of the scene, leaving the session unchanged. `mean_ms` is elapsed wall time per offscreen frame after one warm-up frame. The renderer waits for GPU completion after warm-up, every eight frames and at the end. It excludes readback, PNG encoding and presentation. `1000 / mean_ms` is offscreen throughput.
 - The default camera is fixed. In `serve`, send `{"op":"bench","frames":300,"width":1280,"height":720,"sweep":true}` to move the camera through one sine cycle over the measured frames. X varies by ±2.5 world units and yaw by ±12° about the original pose. `sweep` in the result identifies the mode.
 - Water animates every tick. With a fixed camera and static geometry, Tarn reuses its shadow map and planar reflection. Cove updates both as its boat moves. Camera and lighting patches reuse scene geometry.
+
+## Errors, tags and discovery
+
+Every failure has a stable `code` in addition to the human-readable `error`: `{"ok":false,"error":"entities.boat.scale: expected number in [0.01, 100]","code":"invalid_field"}`. Validation messages start with the path of the offending field.
+
+| `code` | Meaning |
+|---|---|
+| `parse_error` | The line or file is not valid JSON |
+| `invalid_request` | Not an object, missing or mistyped request field, or a field the op does not accept |
+| `unknown_op` | Unknown `op` or CLI command |
+| `invalid_field` | A scene or entity value is missing, mistyped, unknown or out of range |
+| `not_found` | Unknown entity id |
+| `limit` | Entity, island, tick, frame-size or model-memory limit exceeded |
+| `out_of_bounds` | A step would move an entity outside the world; the step is not applied |
+| `io_error` | A file could not be read or written |
+| `asset_error` | A glTF/GLB file is missing, invalid or unsupported |
+| `gpu_unavailable` | No OpenGL 3.3 / GLES 3 context could be created |
+| `unavailable` | The feature is not available on this platform or install |
+
+Any request may carry a `tag` (any JSON value), which is copied into its reply. Requests with fields their op does not accept are rejected. Blank lines are ignored.
+
+`{"op":"version"}` (or `rylvo version`) returns the engine `version`, the `protocol` number (currently 1, incremented on incompatible changes), `platform`, every op with its accepted fields, the entity `kinds` and numeric `limits`.
+
+Files written by `save`, `render` and the one-shot commands are first written beside the target as `NAME.rylvo-tmp` and then renamed over it.
