@@ -299,6 +299,10 @@ struct World {
   float skyRotation = 0, skyExposure = 0;
   Grade grade = {};
   Controls controls = {};
+  // Changes whenever the world's content changes outside stepping (parsing, trigger actions);
+  // renderers compare it to know when to rebuild what they uploaded.
+  uint64_t revision = 0;
+  void touch();
   Hud hud = {};
   // Reads the held inputs for one tick: looking, movement intent, fly camera, presses.
   void controlTick();

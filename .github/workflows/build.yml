@@ -38,6 +38,7 @@ jobs:
           xvfb-run -a python tests/audio.py build/rylvo --gpu
           xvfb-run -a python tests/controls.py build/rylvo --gpu
           xvfb-run -a python tests/hud.py build/rylvo --gpu
+          xvfb-run -a python tests/audit.py build/rylvo --gpu
       - if: runner.os == 'Windows'
         run: |
           python tests/cli.py build/Release/rylvo.exe examples/cove.json
@@ -48,6 +49,7 @@ jobs:
           python tests/audio.py build/Release/rylvo.exe
           python tests/controls.py build/Release/rylvo.exe
           python tests/hud.py build/Release/rylvo.exe
+          python tests/audit.py build/Release/rylvo.exe
   sanitizers:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -70,6 +72,7 @@ jobs:
           python3 tests/audio.py build/rylvo
           python3 tests/controls.py build/rylvo
           python3 tests/hud.py build/rylvo
+          python3 tests/audit.py build/rylvo
         env:
           ASAN_OPTIONS: detect_leaks=1
       - name: Test with Mesa llvmpipe
@@ -82,6 +85,7 @@ jobs:
           xvfb-run -a python3 tests/audio.py build/rylvo --gpu
           xvfb-run -a python3 tests/controls.py build/rylvo --gpu
           xvfb-run -a python3 tests/hud.py build/rylvo --gpu
+          xvfb-run -a python3 tests/audit.py build/rylvo --gpu
         env:
           # Mesa's driver allocations are reported as leaks; memory errors still fail.
           ASAN_OPTIONS: detect_leaks=0

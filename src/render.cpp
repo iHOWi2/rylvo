@@ -259,6 +259,10 @@ int Renderer::Batch::draw(const World &world, float aspect, float focal, float f
   return total / 3;
 }
 void Renderer::frame(const World &world, int w, int h, double seconds, bool moved) {
+  if (world.revision != seenRevision) { // Edited (patch, undo, trigger action): rebuild
+    invalidate();
+    seenRevision = world.revision;
+  }
   clock = seconds >= 0 ? seconds : world.tick / 60.0;
   // Anchor the shadow map to the same grid from any camera path.
   Vec origin{4 * std::round(world.camera.x / 4), 0, 4 * std::round(world.camera.z / 4)};

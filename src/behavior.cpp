@@ -245,6 +245,10 @@ void World::resolveParents() {
       }
       auto q = p.orientation();
       e.position = p.position + q.rotate(e.local);
+      // An offset may carry a child past the edge; like splines it is clipped to the world.
+      e.position = {std::clamp(e.position.x, -10000.f, 10000.f),
+                    std::clamp(e.position.y, -10000.f, 10000.f),
+                    std::clamp(e.position.z, -10000.f, 10000.f)};
       e.rotation = q * e.localRotation;
       done.insert(id);
     }
@@ -403,6 +407,7 @@ Json World::fire() {
           errors.push_back(std::string(verb) + ": " + error.what());
         }
       }
+      touch(); // What the actions changed must be drawn again
       if (!errors.empty())
         record["errors"] = errors;
       events.push_back(record);

@@ -2,7 +2,24 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.17.0 · unreleased
+## 0.17.1 · unreleased
+
+Fixes from an audit of 0.17.0 (all ten findings were reproduced first; tests/audit.py covers each one and fails on 0.17.0).
+
+### Fixed
+- `listen` with `save` inside a batch (even a dry run) overwrote the file although the batch was undone; it is now refused inside batches, and the WAV is written beside the target and renamed over it.
+- Trigger actions (spawn, color, remove, patch...) changed the world without the renderer noticing, so later frames showed the old scene. Worlds now carry a revision that every edit bumps; renderers rebuild when it changes (render, record, bench and the viewer).
+- Recorded sound tracks were built from the video frames, so a short sound started by a trigger between two frames was silent. The track now follows every simulation tick: the same sound starts at the same moment at any frame rate.
+- `step` ignored held controls in scenes without bodies or triggers (a fly camera did not move); every way time moves now goes through the same stepping.
+- `rename` failed for the controlled player and left trigger action targets, spawned children's parents and HUD templates pointing at the old id; all of them follow now (`$entity` and other placeholders stay as they are). `remove` refuses to remove the player.
+- Saving a scene to another folder broke HUD image and font paths and files named by trigger spawns and patches (assets, materials, sounds, skies, LUTs); they are rebased like the rest.
+- A camera following an attached entity could end up outside the world, making a saved scene unloadable; attached entities and the camera are clipped to the world's limits like splines.
+- Unrelated edits (and save/reload) dropped the controls' momentum and held inputs; they carry over now, and momentum is saved in `controls.state`. Changing the scheme or player resets momentum.
+- A PNG take that could not be published (for example a folder named like a frame) had already removed the previous take; publishing is now reversible and checks for conflicts first.
+- A spline clipped to the world's limits failed with out_of_bounds as soon as any body was in the scene; poses are clipped where they are computed, so physics and kinematics agree.
+- tests/controls.py only starts the desktop viewer where a desktop exists (not in Termux).
+
+## 0.17.0
 
 ### Added
 - HUD: the scene field `hud` with text, bar, image, panel, crosshair, button and joystick elements, anchors, offsets, safe area, layers, opacity and template-driven text, values and visibility (`{id.meta.key}`, `{time}`, `{id.position.x}`, fallbacks). Drawn after grading on render, record and the viewer; `"hud": false` hides it.

@@ -231,14 +231,23 @@ Controls parseControls(const Json &j, const World &w) {
     c.camPitch = state->value("pitch", c.camPitch);
     c.heading = state->value("heading", c.heading);
     c.vehicleSpeed = state->value("speed", 0.f);
+    if (auto move = state->find("move");
+        move != state->end() && move->is_array() && move->size() == 3 &&
+        std::all_of(move->begin(), move->end(), [](const Json &v) {
+          return v.is_number() && std::abs(v.get<double>()) <= 1000;
+        }))
+      c.move = {(*move)[0].get<float>(), (*move)[1].get<float>(), (*move)[2].get<float>()};
   }
   return c;
 }
 
 Json controlsSnapshot(const Controls &c) {
   Json out = c.source;
-  out["state"] = {
-      {"yaw", c.camYaw}, {"pitch", c.camPitch}, {"heading", c.heading}, {"speed", c.vehicleSpeed}};
+  out["state"] = {{"yaw", c.camYaw},
+                  {"pitch", c.camPitch},
+                  {"heading", c.heading},
+                  {"speed", c.vehicleSpeed},
+                  {"move", c.move}};
   return out;
 }
 

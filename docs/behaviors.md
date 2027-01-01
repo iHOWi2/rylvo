@@ -10,7 +10,7 @@ Three ways to make a scene react without a script: attach entities to each other
 "smoke": {"kind": "effect", "position": [0, 1, 1], "effect": {"type": "smoke"}, "parent": "boat"}
 ```
 
-With `parent`, `position` and `rotation` are in the parent's frame: the child follows the parent's position and rotation (not its scale), whether the parent is static, moves with a velocity, plays a track, or is a simulated body. Children of children work up to 16 levels. Attached entities push bodies like other movers but cannot have a `body`, a `velocity` or a track of their own. `inspect` shows the local offset; `query`, `look` and the renderer use the world position. `rename` updates children; `remove` refuses to orphan them unless they are removed in the same request.
+With `parent`, `position` and `rotation` are in the parent's frame: the child follows the parent's position and rotation (not its scale), whether the parent is static, moves with a velocity, plays a track, or is a simulated body. Children of children work up to 16 levels. Attached entities push bodies like other movers but cannot have a `body`, a `velocity` or a track of their own. An offset that would carry a child past the edge of the world is clipped to it, like a spline. `inspect` shows the local offset; `query`, `look` and the renderer use the world position. `rename` updates children; `remove` refuses to orphan them unless they are removed in the same request.
 
 ## Triggers
 
@@ -50,7 +50,7 @@ With `parent`, `position` and `rotation` are in the parent's frame: the child fo
 | `{"clip": {"id", "name", "speed", "loop"}}` | Starts a model's animation clip now |
 | `{"patch": {...}}` | Any JSON Merge Patch of the scene: weather, grade, sun, other triggers... |
 
-In action strings, `$entity` is the entity that fired the trigger, `$trigger` its name and `$n` how many times it has fired. Zones are checked after every tick of `step`, `record`, `bench` and the viewer; a scene with triggers steps one tick at a time so nothing is skipped. `step` and `record` replies list what fired (`triggers`: trigger, event, entity, tick; up to 256, with `triggers_total`). An action that cannot run (a removed entity, an invalid spawn) is reported in the event's `errors` and the others still run. Trigger state (who is inside, times fired) is part of the scene: undo restores it and a reloaded save does not fire `enter` again for entities already inside.
+In action strings, `$entity` is the entity that fired the trigger, `$trigger` its name and `$n` how many times it has fired. Zones are checked after every tick of `step`, `record`, `bench` and the viewer; a scene with triggers steps one tick at a time so nothing is skipped. `step` and `record` replies list what fired (`triggers`: trigger, event, entity, tick; up to 256, with `triggers_total`). `rename` updates literal targets of actions (and parents of spawned entities), but not ids inside a `patch` action. An action that cannot run (a removed entity, an invalid spawn) is reported in the event's `errors` and the others still run. Trigger state (who is inside, times fired) is part of the scene: undo restores it and a reloaded save does not fire `enter` again for entities already inside.
 
 ## Wind on bodies
 
