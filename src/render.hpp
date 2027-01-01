@@ -62,7 +62,7 @@ public:
   explicit Renderer(bool visible = false);
   void invalidate() { lastTick = -1; }
   Json capture(const World &world, int w, int h, const std::string &file, int repetitions,
-               bool sweep);
+               bool sweep, bool encode = false);
 #ifndef __ANDROID__
   void play(World &world);
 #endif

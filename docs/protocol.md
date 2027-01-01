@@ -10,7 +10,7 @@ Success: `{"ok":true,"result":...}`. Failure: `{"ok":false,"error":"...","code":
 | `patch` | `data` | `patch SCENE PATCH_FILE OUT` | Tick and entity count |
 | `step` | `frames` (0–36000) | `step SCENE FRAMES OUT` | Tick and entity count |
 | `save` | `file` | session only | Tick and entity count |
-| `render` | `file`, optional `width`, `height` | `render SCENE PNG [W H]` | File, renderer and frame statistics |
+| `render` | `file`, optional `width`, `height`, `inline`, `objects` | `render SCENE PNG [W H]` | File, renderer and frame statistics; base64 `png` with `inline`, visible `objects` on request |
 | `bench` | `frames` (1–3600), optional `width`, `height`, `sweep` | `bench SCENE FRAMES [W H]` | Renderer and timing statistics |
 | `assets` | none | `assets list` (built-ins only) | Built-in catalog and loaded model information |
 | `model` | `file` (scene-relative, optional `#N`) | `assets inspect FILE` (working-directory-relative) | Model bounds, counts, bytes and node list |
@@ -78,3 +78,24 @@ Files written by `save`, `render` and the one-shot commands are first written be
 ## Confining file access
 
 Pass `--root DIR` to any scene command, for example `rylvo serve scene.json --root .`, when requests come from an agent you do not fully trust. Every file the protocol reads or writes must then resolve inside `DIR`: `save` and `render` outputs, `model` files, entity `asset` references and the files they depend on. Paths are resolved through symbolic links, so a link pointing outside the folder is rejected too. Violations fail with `code: "forbidden"` and leave the scene unchanged; `version` reports the active `root`. The scene named on the command line and one-shot `patch` files are chosen by the operator and are not restricted.
+
+## Seeing and querying the world
+
+Agents can ask what is where without a GPU. Queries run on a CPU copy of the rendered geometry (a bounding volume hierarchy per entity, rebuilt only for entities that moved), so answers match the image. Foliage cards face the camera as drawn and count as solid.
+
+Conventions: +Y is up and the water surface is the plane y = 0. `yaw` 0 looks toward -Z, positive yaw turns right toward +X. The camera never pitches; its horizon sits 0.16 of the half-height above the image centre and `fov` is vertical. Image coordinates are pixels from the top-left corner.
+
+| `op` | Fields | Result |
+|---|---|---|
+| `raycast` | `origin`, `direction`, optional `range` (10000), `water` (true), `ignore` (ids) | `hit`: `id` (null for terrain and water), `surface` (`entity`, `terrain`, `water`), `point`, `normal`, `distance`; or null |
+| `pick` | `x`, `y`, optional `width`, `height` (1280x720) | The first `hit` under an image pixel and the `ray` used |
+| `project` | `points` (up to 4096), optional `width`, `height` | `[u, v, depth]` per point, or null behind the camera |
+| `look` | optional `width`, `height`, `columns` (128), `rows` | Visible `objects` with `kind`, `coverage` (share of the image), pixel `bbox` `[x0, y0, x1, y1]` and nearest `distance`, largest first, plus `background` shares of sky, water and terrain |
+| `query` | `center`, `radius`, optional `kind`, `limit` | Entities whose position is within the radius, nearest first, with `bounds` |
+| `ground` | `x`, `z` | Height `y` of the highest surface there, its `surface`, `id` and `normal` |
+| `checkpoint` | `name` | Keeps a copy of the whole world in memory (up to 64) |
+| `restore` | `name` | Returns the world to a checkpoint |
+| `forget` | `name` | Drops a checkpoint |
+| `checkpoints` | none | Checkpoint names with their tick and entity count |
+
+`look` samples the image on a grid, so bounding boxes are accurate to one grid cell (5 px at the default 128 columns for 640 px); raise `columns` up to 512 for finer boxes. A `render` with `"objects":true` returns the same list for the rendered frame, and `"inline":true` returns the PNG as base64 in `png`, with `file` optional. Checkpoints live only as long as the `serve` session.

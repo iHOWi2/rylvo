@@ -245,3 +245,60 @@ with tempfile.TemporaryDirectory() as tmp:
         assert proc.wait(timeout=10) == 0
     assert (jail / 'inside.json').exists() and not (Path(tmp) / 'out.json').exists()
     cli('inspect', scene, '--root', 'no-such-folder', ok=False)
+
+    # Spatial queries see exactly the geometry the renderer draws.
+    query_scene = Path(tmp) / 'query.json'
+    query_scene.write_text(json.dumps({'camera': [0, 2, 8], 'landscape': False, 'entities': {
+        'red': {'kind': 'box', 'position': [-3, 0, -2], 'scale': 2, 'color': [1, 0, 0]},
+        'green': {'kind': 'box', 'position': [4, 0, -6], 'scale': 3},
+        'boat': {'kind': 'boat', 'position': [0, 0, 1], 'velocity': [1, 0, 0]},
+        'isle': {'kind': 'woodland', 'position': [0, 0, -60], 'scale': 12}}}))
+    with subprocess.Popen([exe, 'serve', str(query_scene)], text=True,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        down = dict(origin=[-3, 5, -2], direction=[0, -1, 0])
+        hit = request('raycast', **down)['hit']
+        assert hit['id'] == 'red' and hit['surface'] == 'entity', hit
+        assert abs(hit['point'][1] - 2) < 1e-4 and abs(hit['distance'] - 3) < 1e-4
+        assert abs(hit['normal'][1] - 1) < 1e-6
+        assert request('raycast', ignore=['red'], **down)['hit']['surface'] == 'water'
+        assert request('raycast', ignore=['red'], water=False, **down)['hit'] is None
+        assert request('raycast', range=2, **down)['hit'] is None
+        assert raw(json.dumps(dict(op='raycast', origin=[0, 1, 0], direction=[0, 0, 0])))['code'] \
+            == 'invalid_request'
+        ground = request('ground', x=4, z=-6)
+        assert ground['id'] == 'green' and abs(ground['y'] - 3) < 1e-4
+        assert request('ground', x=40, z=40)['surface'] == 'water'
+        assert request('ground', x=0, z=-60)['id'] == 'isle'
+        near = request('query', center=[0, 0, 0], radius=10)['entities']
+        assert [e['id'] for e in near] == ['boat', 'red', 'green'], near
+        assert near[1]['bounds'] == {'min': [-4, 0, -3], 'max': [-2, 2, -1]}
+        assert [e['id'] for e in request('query', center=[0, 0, 0], radius=100, kind='box',
+                                         limit=1)['entities']] == ['red']
+        view = request('look', width=640, height=360)
+        boxes = {o['id']: o for o in view['objects']}
+        assert {'red', 'green', 'boat', 'isle'} <= set(boxes), view
+        assert abs(sum(o['coverage'] for o in view['objects']) + sum(view['background'].values()) - 1) < 1e-4
+        x0, y0, x1, y1 = boxes['red']['bbox']
+        assert request('pick', x=(x0 + x1) / 2, y=(y0 + y1) / 2, width=640, height=360)['hit']['id'] == 'red'
+        assert request('pick', x=320, y=2, width=640, height=360)['hit'] is None  # Sky
+        u, v, depth = request('project', points=[[4, 1.5, -6]], width=640, height=360)['points'][0]
+        gx0, gy0, gx1, gy1 = boxes['green']['bbox']
+        assert gx0 <= u <= gx1 and gy0 <= v <= gy1 and abs(depth - 14) < 1e-3
+        assert request('project', points=[[0, 0, 20]])['points'] == [None]  # Behind the camera
+        # Checkpoints restore the whole world, including moving entities.
+        request('checkpoint', name='start')
+        request('step', frames=60)
+        assert abs(request('inspect', id='boat')['position'][0] - 1) < 1e-3
+        assert request('query', center=[1, 0, 1], radius=0.01)['entities'][0]['id'] == 'boat'
+        assert request('restore', name='start')['tick'] == 0
+        assert request('inspect', id='boat')['position'][0] == 0
+        assert request('checkpoints') == {'start': {'tick': 0, 'entities': 4}}
+        request('forget', name='start')
+        assert raw('{"op":"restore","name":"start"}')['code'] == 'not_found'
+        if '--gpu' in sys.argv:
+            import base64
+            still = request('render', inline=True, objects=True, width=160, height=90)
+            assert base64.b64decode(still['png']).startswith(b'\x89PNG') and 'file' not in still
+            assert {o['id'] for o in still['objects']} >= {'red', 'green'}
+        proc.stdin.close()
+        assert proc.wait(timeout=10) == 0

@@ -1,4 +1,5 @@
 #include "render.hpp"
+#include <fstream>
 #include "mesh.hpp"
 #include "shaders.hpp"
 #include "texture.hpp"
@@ -372,8 +373,25 @@ void Renderer::frame(const World &world, int w, int h) {
   checkGL("frame");
   lastTick = world.tick;
 }
+namespace {
+std::string base64(const std::vector<unsigned char> &bytes) {
+  static const char digits[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::string out;
+  out.reserve((bytes.size() + 2) / 3 * 4);
+  for (size_t i = 0; i < bytes.size(); i += 3) {
+    unsigned n = bytes[i] << 16 | (i + 1 < bytes.size() ? bytes[i + 1] << 8 : 0) |
+                 (i + 2 < bytes.size() ? bytes[i + 2] : 0);
+    out += digits[n >> 18 & 63];
+    out += digits[n >> 12 & 63];
+    out += i + 1 < bytes.size() ? digits[n >> 6 & 63] : '=';
+    out += i + 2 < bytes.size() ? digits[n & 63] : '=';
+  }
+  return out;
+}
+} // namespace
 Json Renderer::capture(const World &world, int w, int h, const std::string &file, int repetitions,
-                       bool sweep) {
+                       bool sweep, bool encode) {
+  bool still = !file.empty() || encode; // A still image, not a benchmark
   using clock = std::chrono::steady_clock;
   auto simulated = world;
   frame(world, w, h);
@@ -381,7 +399,7 @@ Json Renderer::capture(const World &world, int w, int h, const std::string &file
   checkGL("warm-up");
   auto start = clock::now();
   for (int i = 0; i < repetitions; i++) {
-    if (file.empty())
+    if (!still)
       simulated.step(1);
     if (sweep) {
       float travel = std::sin(6.2831853f * (i + 1) / repetitions);
@@ -407,19 +425,36 @@ Json Renderer::capture(const World &world, int w, int h, const std::string &file
                 {"submitted_triangles", visibleTriangles},
                 {"frames", repetitions},
                 {"mean_ms", ms}};
-  if (file.empty())
+  if (!still)
     stats["sweep"] = sweep;
-  if (!file.empty()) {
+  if (still) {
     std::vector<unsigned char> data(w * h * 4);
     glBindFramebuffer(GL_FRAMEBUFFER, image.fbo);
     glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, data.data());
     if (glGetError() != GL_NO_ERROR)
       throw std::runtime_error("readback failed");
     stbi_flip_vertically_on_write(1);
-    replaceFile(file, [&](const std::filesystem::path &path) {
-      return stbi_write_png(path.string().c_str(), w, h, 4, data.data(), w * 4) != 0;
-    });
-    stats["file"] = file;
+    std::vector<unsigned char> png;
+    stbi_write_png_to_func(
+        [](void *context, void *bytes, int size) {
+          auto out = static_cast<std::vector<unsigned char> *>(context);
+          out->insert(out->end(), static_cast<unsigned char *>(bytes),
+                      static_cast<unsigned char *>(bytes) + size);
+        },
+        &png, w, h, 4, data.data(), w * 4);
+    if (png.empty())
+      throw std::runtime_error("PNG encoding failed");
+    if (!file.empty()) {
+      replaceFile(file, [&](const std::filesystem::path &path) {
+        std::ofstream out(path, std::ios::binary);
+        out.write(reinterpret_cast<const char *>(png.data()), std::streamsize(png.size()));
+        out.close();
+        return bool(out);
+      });
+      stats["file"] = file;
+    }
+    if (encode)
+      stats["png"] = base64(png);
   }
   return stats;
 }

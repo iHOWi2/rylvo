@@ -1,5 +1,6 @@
 #include "render.hpp"
 #include "model.hpp"
+#include "query.hpp"
 #include <cstdlib>
 #include <iostream>
 #include <memory>
@@ -66,7 +67,17 @@ const std::map<std::string, std::vector<std::string>> &operations() {
       {"patch", {"data"}},
       {"step", {"frames"}},
       {"save", {"file"}},
-      {"render", {"file", "width", "height"}},
+      {"render", {"file", "width", "height", "inline", "objects"}},
+      {"raycast", {"origin", "direction", "range", "water", "ignore"}},
+      {"pick", {"x", "y", "width", "height"}},
+      {"project", {"points", "width", "height"}},
+      {"look", {"width", "height", "columns", "rows"}},
+      {"query", {"center", "radius", "kind", "limit"}},
+      {"ground", {"x", "z"}},
+      {"checkpoint", {"name"}},
+      {"restore", {"name"}},
+      {"forget", {"name"}},
+      {"checkpoints", {}},
       {"bench", {"frames", "width", "height", "sweep"}},
       {"assets", {}},
       {"model", {"file"}},
@@ -134,15 +145,182 @@ void validate(const Json &cmd) {
       invalid(key + ": unknown field for op '" + known->first + "'");
 }
 
+float real(const Json &cmd, const char *key, float fallback, float lo, float hi) {
+  auto it = cmd.find(key);
+  if (it == cmd.end())
+    return fallback;
+  if (!it->is_number() || !(it->get<double>() >= lo && it->get<double>() <= hi))
+    invalid(std::string(key) + ": expected number in [" + std::to_string(lo) + ", " +
+            std::to_string(hi) + "]");
+  return it->get<float>();
+}
+Vec point(const Json &value, const std::string &name) {
+  if (!value.is_array() || value.size() != 3)
+    invalid(name + ": expected [x, y, z]");
+  float v[3];
+  for (int i = 0; i < 3; i++) {
+    if (!value[i].is_number() || !std::isfinite(value[i].get<double>()) ||
+        std::abs(value[i].get<double>()) > 100000)
+      invalid(name + "[" + std::to_string(i) + "]: expected number in [-100000, 100000]");
+    v[i] = value[i].get<float>();
+  }
+  return {v[0], v[1], v[2]};
+}
+bool flag(const Json &cmd, const char *key) {
+  auto it = cmd.find(key);
+  if (it == cmd.end())
+    return false;
+  if (!it->is_boolean())
+    invalid(std::string(key) + ": expected true or false");
+  return it->get<bool>();
+}
+std::string name(const Json &cmd) {
+  auto value = text(cmd, "name");
+  if (value.size() > 64)
+    invalid("name: at most 64 bytes");
+  return value;
+}
+
 struct Session {
   World world;
   std::unique_ptr<Renderer> renderer;
+  Spatial spatial;
+  std::map<std::string, World> checkpoints;
+
+  std::pair<int, int> frameSize(const Json &cmd) {
+    int w = integer(cmd.value("width", Json(1280)), 16, 4096, "width");
+    int h = integer(cmd.value("height", Json(720)), 16, 4096, "height");
+    if (w * h > 8388608)
+      throw Error("limit", "frame exceeds 8388608 pixels");
+    return {w, h};
+  }
+  Json look(const Json &cmd, int w, int h) {
+    int columns = integer(cmd.value("columns", Json(128)), 8, 512, "columns");
+    int rows = integer(cmd.value("rows", Json(std::max(8, columns * h / w))), 8, 512, "rows");
+    spatial.sync(world);
+    return spatial.look(world, w, h, columns, rows);
+  }
+  void changed() {
+    if (renderer)
+      renderer->invalidate();
+  }
 
   Json run(const Json &cmd) {
     validate(cmd);
     auto op = cmd.at("op").get<std::string>();
     if (op == "version")
       return version();
+    if (op == "raycast") {
+      auto direction = point(field(cmd, "direction"), "direction");
+      if (!direction.x && !direction.y && !direction.z)
+        invalid("direction: must not be [0, 0, 0]");
+      std::set<std::string> ignore;
+      if (auto it = cmd.find("ignore"); it != cmd.end()) {
+        if (!it->is_array())
+          invalid("ignore: expected array of entity ids");
+        for (const auto &id : *it) {
+          if (!id.is_string())
+            invalid("ignore: expected array of entity ids");
+          ignore.insert(id.get<std::string>());
+        }
+      }
+      spatial.sync(world);
+      auto it = cmd.find("water");
+      return {{"hit", toJson(spatial.raycast(point(field(cmd, "origin"), "origin"), direction,
+                                             real(cmd, "range", 10000, 0, 100000),
+                                             it == cmd.end() || flag(cmd, "water"), ignore))}};
+    }
+    if (op == "pick") {
+      auto [w, h] = frameSize(cmd);
+      float x = real(cmd, "x", 0, 0, float(w)), y = real(cmd, "y", 0, 0, float(h));
+      field(cmd, "x"), field(cmd, "y");
+      View view(world, w, h);
+      auto direction = view.ray(x, y);
+      spatial.sync(world);
+      return {{"hit", toJson(spatial.raycast(view.eye, direction, 20000))},
+              {"ray", {{"origin", view.eye}, {"direction", direction}}}};
+    }
+    if (op == "project") {
+      auto [w, h] = frameSize(cmd);
+      const auto &points = field(cmd, "points");
+      if (!points.is_array() || points.size() > 4096)
+        invalid("points: expected array of at most 4096 [x, y, z] points");
+      View view(world, w, h);
+      auto result = Json::array();
+      for (size_t i = 0; i < points.size(); i++) {
+        auto projected = view.project(point(points[i], "points[" + std::to_string(i) + "]"));
+        result.push_back(projected ? Json{projected->x, projected->y, projected->z} : Json());
+      }
+      return {{"points", result}};
+    }
+    if (op == "look") {
+      auto [w, h] = frameSize(cmd);
+      return look(cmd, w, h);
+    }
+    if (op == "query") {
+      auto center = point(field(cmd, "center"), "center");
+      float radius = real(cmd, "radius", 0, 0, 100000);
+      field(cmd, "radius");
+      std::string kind = cmd.contains("kind") ? text(cmd, "kind") : "";
+      int limit = integer(cmd.value("limit", Json(512)), 1, 512, "limit");
+      spatial.sync(world);
+      auto found = Json::array();
+      for (const auto &[id, e] : world.entities) {
+        if (!kind.empty() && e.kind != kind)
+          continue;
+        auto offset = e.position - center;
+        float distance = std::sqrt(offset.x * offset.x + offset.y * offset.y + offset.z * offset.z);
+        if (distance > radius)
+          continue;
+        Json item = {
+            {"id", id}, {"kind", e.kind}, {"position", e.position}, {"distance", distance}};
+        if (auto box = spatial.bounds(id))
+          item["bounds"] = {{"min", box->first}, {"max", box->second}};
+        found.push_back(item);
+      }
+      std::sort(found.begin(), found.end(), [](const Json &a, const Json &b) {
+        return a["distance"].get<float>() < b["distance"].get<float>();
+      });
+      if (found.size() > size_t(limit))
+        found.erase(found.begin() + limit, found.end());
+      return {{"entities", found}};
+    }
+    if (op == "ground") {
+      float x = real(cmd, "x", 0, -100000, 100000), z = real(cmd, "z", 0, -100000, 100000);
+      field(cmd, "x"), field(cmd, "z");
+      spatial.sync(world);
+      auto hit = spatial.raycast({x, 20000, z}, {0, -1, 0}, 40000);
+      return {{"y", hit->point.y},
+              {"surface", hit->surface},
+              {"id", hit->id.empty() ? Json() : Json(hit->id)},
+              {"normal", hit->normal}};
+    }
+    if (op == "checkpoint") {
+      auto key = name(cmd);
+      if (!checkpoints.contains(key) && checkpoints.size() >= 64)
+        throw Error("limit", "at most 64 checkpoints; forget one first");
+      checkpoints.insert_or_assign(key, world);
+      return {{"name", key}, {"tick", world.tick}};
+    }
+    if (op == "restore" || op == "forget") {
+      auto key = name(cmd);
+      auto found = checkpoints.find(key);
+      if (found == checkpoints.end())
+        throw Error("not_found", "unknown checkpoint: " + key);
+      if (op == "forget") {
+        checkpoints.erase(found);
+        return {{"name", key}};
+      }
+      world = found->second;
+      changed();
+      return {{"name", key}, {"tick", world.tick}, {"entities", world.entities.size()}};
+    }
+    if (op == "checkpoints") {
+      auto list = Json::object();
+      for (const auto &[key, saved] : checkpoints)
+        list[key] = {{"tick", saved.tick}, {"entities", saved.entities.size()}};
+      return list;
+    }
     if (op == "inspect") {
       auto state = world.snapshot();
       if (!cmd.contains("id"))
@@ -174,8 +352,7 @@ struct Session {
         next["entities"][id] = field(cmd, "entity");
       }
       world = World::parse(next, world.folder, op == "place" ? &world : nullptr);
-      if (renderer)
-        renderer->invalidate();
+      changed();
     } else if (op == "patch") {
       auto next = world.snapshot();
       const auto &patch = field(cmd, "data");
@@ -192,10 +369,8 @@ struct Session {
       auto file = text(cmd, "file");
       save(file, world.snapshot(file));
     } else if (op == "render" || op == "bench") {
-      int w = integer(cmd.value("width", Json(1280)), 16, 4096, "width");
-      int h = integer(cmd.value("height", Json(720)), 16, 4096, "height");
-      if (w * h > 8388608)
-        throw Error("limit", "frame exceeds 8388608 pixels");
+      auto [w, h] = frameSize(cmd);
+      bool encode = op == "render" && flag(cmd, "inline");
       int frames = op == "bench" ? integer(field(cmd, "frames"), 1, 3600, "frames") : 1;
       bool sweep = false;
       if (auto it = cmd.find("sweep"); it != cmd.end()) {
@@ -203,7 +378,7 @@ struct Session {
           invalid("sweep: expected true or false");
         sweep = it->get<bool>();
       }
-      auto file = op == "render" ? text(cmd, "file") : "";
+      auto file = op == "render" && (!encode || cmd.contains("file")) ? text(cmd, "file") : "";
       if (!file.empty())
         confine(file); // Fail before rendering, not after.
       if (!renderer) {
@@ -213,7 +388,10 @@ struct Session {
           throw Error("gpu_unavailable", error.what());
         }
       }
-      return renderer->capture(world, w, h, file, frames, sweep);
+      auto result = renderer->capture(world, w, h, file, frames, sweep, encode);
+      if (op == "render" && flag(cmd, "objects"))
+        result["objects"] = look(Json::object(), w, h)["objects"];
+      return result;
     }
     return {{"tick", world.tick}, {"entities", world.entities.size()}};
   }
@@ -382,7 +560,7 @@ int main(int argc, char **argv) try {
     throw Error("unknown_op", "unknown command '" + op + "'; see rylvo --help");
   if (argc < 3)
     invalid("missing scene path; usage: rylvo " + op + " scene.json ...");
-  Session session{World::parse(load(argv[2]), fs::absolute(argv[2]).parent_path()), {}};
+  Session session{World::parse(load(argv[2]), fs::absolute(argv[2]).parent_path()), {}, {}, {}};
   if (op == "serve" && argc == 3) {
     serve(session);
     return 0;

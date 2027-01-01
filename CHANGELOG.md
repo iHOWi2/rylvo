@@ -2,9 +2,12 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.3.1 · unreleased
+## 0.4.0 · unreleased
 
 ### Added
+- Spatial queries on a CPU copy of the rendered geometry: `raycast`, `pick` (what is under a pixel), `project` (world to image), `look` (visible entities with coverage, bounding boxes and distance), `query` (entities in a radius) and `ground` (surface height). Results match GPU renders to within a few pixels.
+- In-memory `checkpoint`, `restore`, `forget` and `checkpoints` for trying alternatives and rolling back.
+- `render` can return the PNG inline as base64 (`inline`) and the visible objects of the frame (`objects`).
 - `--root DIR` confines every file the protocol reads or writes to one folder, following symbolic links. Violations fail with the new `forbidden` code.
 - libFuzzer targets for scene parsing (with snapshot round-trip and mesh-generation checks) and glTF/GLB import, a seed corpus, and a 4-minute CI fuzzing job.
 - CONTRIBUTING.md with build, test, sanitizer, fuzzing and formatting instructions.

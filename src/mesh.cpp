@@ -341,6 +341,12 @@ struct Builder {
     }
   }
 };
+unsigned entitySeed(const World &world, const std::string &id) {
+  unsigned seed = world.seed;
+  for (unsigned char c : id)
+    seed = seed * 31u + c;
+  return seed;
+}
 } // namespace
 Mesh geometry(const World &world, bool mobile, int &landscapeVertices) {
   Builder b{{}, std::mt19937(world.seed)};
@@ -350,12 +356,19 @@ Mesh geometry(const World &world, bool mobile, int &landscapeVertices) {
   for (const auto &[id, e] : world.entities) {
     if ((e.velocity.x != 0 || e.velocity.y != 0 || e.velocity.z != 0) != mobile)
       continue;
-    unsigned seed = world.seed;
-    for (unsigned char c : id)
-      seed = seed * 31u + c;
-    b.rng.seed(seed);
+    b.rng.seed(entitySeed(world, id));
     b.add(e);
   }
+  return std::move(b.mesh);
+}
+Mesh entityMesh(const World &world, const std::string &id, const Entity &entity) {
+  Builder b{{}, std::mt19937(entitySeed(world, id))};
+  b.add(entity);
+  return std::move(b.mesh);
+}
+Mesh landscapeMesh(const World &world) {
+  Builder b{{}, std::mt19937(world.seed)};
+  b.mountains();
   return std::move(b.mesh);
 }
 } // namespace rylvo

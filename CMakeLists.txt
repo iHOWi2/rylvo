@@ -1,11 +1,11 @@
 cmake_minimum_required(VERSION 3.20)
-project(rylvo VERSION 0.3.1 LANGUAGES C CXX)
+project(rylvo VERSION 0.4.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 include(cmake/dependencies.cmake)
 
-add_library(rylvo_core src/world.cpp src/mesh.cpp src/model.cpp src/texture.cpp)
+add_library(rylvo_core src/world.cpp src/mesh.cpp src/model.cpp src/texture.cpp src/query.cpp)
 target_include_directories(rylvo_core PUBLIC src)
 target_include_directories(rylvo_core SYSTEM PUBLIC ${headers})
 add_executable(rylvo src/main.cpp src/context.cpp src/render.cpp src/model_render.cpp)
