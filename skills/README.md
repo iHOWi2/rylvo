@@ -1,0 +1,19 @@
+# Rylvo skills
+
+Short, task-focused instructions for AI agents, in the [Agent Skills](https://docs.claude.com/en/docs/agents-and-tools/agent-skills/overview) format (a folder with a `SKILL.md` whose front matter has `name` and `description`).
+
+| Skill | Covers |
+|---|---|
+| [rylvo-scenes](rylvo-scenes/SKILL.md) | Scene format, coordinates, editing workflow, errors |
+| [rylvo-perception](rylvo-perception/SKILL.md) | look, pick, project, raycast, query, ground, inline renders |
+| [rylvo-physics](rylvo-physics/SKILL.md) | Bodies, buoyancy, contacts, determinism |
+| [rylvo-camera-animation](rylvo-camera-animation/SKILL.md) | Pitch, roll, look_at, follow, keyframe tracks |
+| [rylvo-video](rylvo-video/SKILL.md) | record: codecs, sizes, quality, workflow |
+| [rylvo-assets](rylvo-assets/SKILL.md) | glTF models and the Poly Haven library |
+
+**Using them**
+- **MCP:** `rylvo mcp` serves every skill as a resource, `rylvo://skills/NAME`; capable clients list them automatically.
+- **Claude Code:** copy or link the folders into `.claude/skills/` in your project (or `~/.claude/skills/`).
+- **Other agents:** paste the relevant `SKILL.md` into the system prompt or context.
+
+Skills are kept in step with the engine: each feature that changes agent-facing behaviour updates its skill in the same pull request, and CI checks that every skill has valid front matter.

@@ -21,7 +21,7 @@ yaw turns right toward +X. Time advances in ticks of 1/60 s with step.
 Start with look (what the camera sees) or inspect (the scene). Use ground to find the height at
 (x, z) before placing things, query for entities near a point, raycast and pick to test lines of
 sight and pixels. Change the world with patch (JSON Merge Patch) or place. Take a checkpoint before
-experiments and restore it to roll back. render returns the frame as an image.
+experiments and restore it to roll back. Read the rylvo://skills/* resources for detailed guides. render returns the frame as an image.
 Entities with a "body" are simulated rigid bodies: they fall, collide, tumble and float by their
 submerged volume; step reports their contacts. Moving entities without a body push bodies.
 record renders the simulation to a video file (MP4, WebM, MOV, MKV or PNG frames); try a short,
@@ -103,7 +103,20 @@ def main(argv):
          'mimeType': 'application/json'},
         {'uri': 'rylvo://schema/scene', 'name': 'scene-schema', 'title': 'Scene JSON Schema',
          'mimeType': 'application/schema+json'}]
-    log(f"Rylvo {info['version']} serving {scene} (files confined to {root})")
+    # Agent skills: SKILL.md files beside the script, one level up, or in share/rylvo/skills.
+    here = Path(__file__).resolve().parent
+    skills = {}
+    for folder in (here / 'skills', here.parent / 'skills', here.parent / 'share' / 'rylvo' / 'skills'):
+        if folder.is_dir():
+            for path in sorted(folder.glob('*/SKILL.md')):
+                skills.setdefault(path.parent.name, path)
+    for name, path in skills.items():
+        text = path.read_text(encoding='utf-8')
+        description = next((line.split(':', 1)[1].strip() for line in text.splitlines()
+                            if line.startswith('description:')), '')
+        resources.append({'uri': f'rylvo://skills/{name}', 'name': name, 'title': f'Skill: {name}',
+                          'description': description, 'mimeType': 'text/markdown'})
+    log(f"Rylvo {info['version']} serving {scene} (files confined to {root}, {len(skills)} skills)")
 
     def call_tool(name, arguments):
         if name not in ops['ops']:
@@ -134,6 +147,8 @@ def main(argv):
             text = json.dumps(engine.call({'op': 'inspect'})['result'], indent=2)
         elif uri == 'rylvo://schema/scene':
             text = json.dumps(ops['scene'], indent=2)
+        elif uri.startswith('rylvo://skills/') and uri[15:] in skills:
+            text = skills[uri[15:]].read_text(encoding='utf-8')
         else:
             raise LookupError(f'unknown resource: {uri}')
         mime = next(r['mimeType'] for r in resources if r['uri'] == uri)

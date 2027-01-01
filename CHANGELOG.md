@@ -2,7 +2,12 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.7.0 · unreleased
+## 0.7.1 · unreleased
+
+### Added
+- Agent skills in `skills/` (Agent Skills format): scenes, perception, physics, camera and animation, video and assets. The MCP server serves them as `rylvo://skills/NAME` resources; they install to `share/rylvo/skills` and are checked in CI.
+
+## 0.7.0
 
 ### Added
 - Camera `pitch` and `roll` in the renderer, sky, water reflections, culling and spatial queries; level views are unchanged pixel for pixel.

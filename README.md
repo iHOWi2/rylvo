@@ -4,7 +4,7 @@
 
 ![Jetty, rendered on Android with Rylvo](assets/jetty.svg)
 
-**[Быстрый старт на русском](docs/ru.md)** · [Agent protocol](docs/protocol.md) · [MCP server](docs/mcp.md) · [Video](docs/video.md) · [Animation](docs/animation.md) · [Builds](https://github.com/iHOWi2/rylvo/actions)
+**[Быстрый старт на русском](docs/ru.md)** · [Agent protocol](docs/protocol.md) · [MCP server](docs/mcp.md) · [Video](docs/video.md) · [Animation](docs/animation.md) · [Agent skills](skills/README.md) · [Builds](https://github.com/iHOWi2/rylvo/actions)
 
 Run a scene from the shell, change it with JSON, step time at 60 Hz and capture a PNG. `serve` keeps the scene and renderer alive across requests. No model, editor or network service is required at runtime.
 

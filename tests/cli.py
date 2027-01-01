@@ -628,3 +628,27 @@ with tempfile.TemporaryDirectory() as tmp:
                 return state
         assert after([('record', dict(file='anim_frames', frames=9, fps=45, width=48, height=28))], anim_scene) == \
             after([('step', dict(frames=12))], anim_scene)
+
+    # Agent skills: valid front matter, and served by the MCP server.
+    skill_root = Path(__file__).resolve().parent.parent / 'skills'
+    names = sorted(p.parent.name for p in skill_root.glob('*/SKILL.md'))
+    assert len(names) >= 6, names
+    for name in names:
+        text = (skill_root / name / 'SKILL.md').read_text(encoding='utf-8')
+        head = text.split('---')[1]
+        fields = dict(line.split(':', 1) for line in head.strip().splitlines())
+        assert fields['name'].strip() == name and 20 < len(fields['description'].strip()) <= 1024, name
+        assert len(text) < 12000, name  # Skills stay short enough to load whole
+    with subprocess.Popen([exe, 'mcp', scene], text=True, stdin=subprocess.PIPE,
+                          stdout=subprocess.PIPE) as proc:
+        def rpc(method, ident=1, **params):
+            print(json.dumps({'jsonrpc': '2.0', 'id': ident, 'method': method, 'params': params}),
+                  file=proc.stdin, flush=True)
+            return json.loads(proc.stdout.readline())
+        rpc('initialize', protocolVersion='2025-06-18', capabilities={}, clientInfo={'name': 't', 'version': '1'})
+        listed = {r['uri'] for r in rpc('resources/list', 2)['result']['resources']}
+        assert {f'rylvo://skills/{n}' for n in names} <= listed, listed
+        body = rpc('resources/read', 3, uri='rylvo://skills/rylvo-physics')['result']['contents'][0]
+        assert body['mimeType'] == 'text/markdown' and body['text'].startswith('---')
+        proc.stdin.close()
+        assert proc.wait(timeout=10) == 0
