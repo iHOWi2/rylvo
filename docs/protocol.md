@@ -1,4 +1,4 @@
-# Rylvo 0.3 · local agent protocol (protocol 1)
+# Rylvo · local agent protocol (protocol 2)
 
 `rylvo serve SCENE` reads UTF-8 JSON objects from stdin until EOF. One line in, one line out, in order. The renderer is initialized on first capture. Output paths are relative to the process working directory; model paths are relative to the original scene directory. `save` and `render` write to the given path, replacing an existing file; use a dedicated output directory.
 
@@ -46,7 +46,7 @@ Default output is 1280×720. Each dimension is 16–4096 pixels, up to 8,388,608
 - `triangles`: total scene geometry. `submitted_triangles`: main-pass triangles after horizontal and vertical frustum culling on the last frame. Both exclude the fullscreen triangle and extra passes for shadows and reflections.
 - `samples`: main framebuffer sample count (up to 4). Foliage uses alpha-to-coverage with MSAA.
 - `unique_models`: loaded asset references, including selected nodes. `visible_instances` and `model_draws`: main-pass imported-model instances and material draw calls on the last frame; procedural geometry and extra passes are excluded.
-- `bench` steps a copy of the scene, leaving the session unchanged. `mean_ms` is elapsed wall time per offscreen frame after one warm-up frame. The renderer waits for GPU completion after warm-up, every eight frames and at the end. It excludes readback, PNG encoding and presentation. `1000 / mean_ms` is offscreen throughput.
+- `bench` steps a copy of the scene exactly as `step` does (bodies run in the physics engine, with a private engine), leaving the session unchanged; `physics` in the result says whether bodies were simulated. A scene that would leave the world fails the benchmark with `out_of_bounds`, like `step`. `mean_ms` is elapsed wall time per offscreen frame after one warm-up frame. The renderer waits for GPU completion after warm-up, every eight frames and at the end. It excludes readback, PNG encoding and presentation. `1000 / mean_ms` is offscreen throughput.
 - The default camera is fixed. In `serve`, send `{"op":"bench","frames":300,"width":1280,"height":720,"sweep":true}` to move the camera through one sine cycle over the measured frames. X varies by ±2.5 world units and yaw by ±12° about the original pose. `sweep` in the result identifies the mode.
 - Water animates every tick. With a fixed camera and static geometry, Tarn reuses its shadow map and planar reflection. Cove updates both as its boat moves. Camera and lighting patches reuse scene geometry.
 
@@ -143,8 +143,10 @@ The camera can tilt (`pitch`) and bank (`roll`), aim with `look_at`, chase an en
 
 - Every change (`patch`, `place`, `step`, `record`, `batch`, `duplicate`, `remove`, `rename`, `restore`, `reload`) is one undo step; 200 are kept per session. A new change clears the redo list. A request that fails, at any point, leaves the world exactly as it was.
 - Inside `batch`, failures are reported as `requests[i]: ...` with the inner code; scene edits and queries are allowed, side effects (save, render, record, bench), history and checkpoint ops are not.
-- Entities may carry `tags` (filter with `query {"tag": ...}`) and `meta`, any JSON object up to 16 KiB.
-- `rylvo serve scene.json --journal log.jsonl` appends every request and reply; `rylvo replay scene.json log.jsonl` runs the requests again and lists mismatches (timings of render, bench and record are not compared). Replays of deterministic sessions match exactly.
+- Procedural entities (rock, island, pine...) take their shape from a seed derived from the id; the optional integer `variant` pins it. `rename` and `duplicate` set `variant` so the shape is kept.
+- `undo`, `restore` and failed changes restore the serialized world exactly; the physics engine is rebuilt from it, so contact caches and sleep state start fresh and later trajectories can differ by about 1e-6 m from an uninterrupted run.
+- Entities may carry `tags` (filter with `query {"has_tag": ...}`; the request field `tag` is only the reply id) and `meta`, any JSON object up to 16 KiB.
+- `rylvo serve scene.json --journal log.jsonl` appends every request and reply; `rylvo replay scene.json log.jsonl` runs the requests again and lists mismatches and compares whole replies except fields that legitimately vary: `gpu/mean_ms/png/triangles/submitted_triangles` of render and bench, `gpu/render_fps/bytes` of record and `platform/root` of version. A different engine version is a mismatch. Replays of deterministic sessions match exactly.
 
 ## Effects and weather
 

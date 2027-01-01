@@ -79,6 +79,7 @@ struct ClipPlayback {
   float speed = 1, offset = 0, weight = 1, start = 0, fadeIn = 0, fadeOut = 0;
   std::optional<float> end;
   bool loop = true;
+  bool operator==(const ClipPlayback &) const = default;
 };
 struct Entity {
   std::string kind;
@@ -94,6 +95,9 @@ struct Entity {
   std::vector<std::string> tags; // Free labels for queries
   Json meta;                     // Free JSON data kept with the entity (game state, notes)
   std::optional<Effect> effect;
+  // Procedural shape seed (rocks, islands, trees...). Absent: derived from the id, so
+  // rename and duplicate store it explicitly to keep the shape.
+  std::optional<uint32_t> variant;
   // Full orientation, including the legacy model yaw.
   Quat orientation() const { return kind == "model" ? rotation * yawQuat(yaw) : rotation; }
   // Entities that change position over time; they are redrawn every tick.

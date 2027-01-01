@@ -29,9 +29,13 @@ jobs:
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
       - run: cmake --build build --config Release --parallel 2
       - if: runner.os == 'Linux'
-        run: xvfb-run -a python tests/cli.py build/rylvo examples/cove.json --gpu
+        run: |
+          xvfb-run -a python tests/cli.py build/rylvo examples/cove.json --gpu
+          xvfb-run -a python tests/regressions.py build/rylvo --gpu
       - if: runner.os == 'Windows'
-        run: python tests/cli.py build/Release/rylvo.exe examples/cove.json
+        run: |
+          python tests/cli.py build/Release/rylvo.exe examples/cove.json
+          python tests/regressions.py build/Release/rylvo.exe
   sanitizers:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -45,11 +49,15 @@ jobs:
           -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
       - run: cmake --build build --parallel 4
       - name: Test without a GPU
-        run: python3 tests/cli.py build/rylvo examples/cove.json
+        run: |
+          python3 tests/cli.py build/rylvo examples/cove.json
+          python3 tests/regressions.py build/rylvo
         env:
           ASAN_OPTIONS: detect_leaks=1
       - name: Test with Mesa llvmpipe
-        run: xvfb-run -a python3 tests/cli.py build/rylvo examples/cove.json --gpu
+        run: |
+          xvfb-run -a python3 tests/cli.py build/rylvo examples/cove.json --gpu
+          xvfb-run -a python3 tests/regressions.py build/rylvo --gpu
         env:
           # Mesa's driver allocations are reported as leaks; memory errors still fail.
           ASAN_OPTIONS: detect_leaks=0

@@ -722,27 +722,42 @@ void Model::pose(const std::vector<Mat4> &palette, std::vector<Vec> &positions,
   if (palette.size() < joints.size())
     return;
   for (size_t i = 0; i < bind.size(); ++i) {
-    Vec p{}, n{};
+    Mat4 m; // Blended joint matrix, as the vertex shader computes it
+    for (float &x : m.m)
+      x = 0;
     for (int k = 0; k < 4; k++) {
       float w = jointWeight[i][k];
       if (w <= 0)
         continue;
-      const auto &m = palette[size_t(jointIndex[i][k])];
-      p = p + transformPoint(m, bind[i].position) * w;
-      if (normals)
-        n = n + transformVector(m, bind[i].normal) * w;
+      const auto &joint = palette[size_t(jointIndex[i][k])];
+      for (int e = 0; e < 16; e++)
+        m.m[e] += joint.m[e] * w;
     }
-    positions[i] = p;
-    if (normals)
-      (*normals)[i] = unit(n);
+    positions[i] = transformPoint(m, bind[i].position);
+    if (normals) { // Cofactor of the linear part: correct under non-uniform scale
+      Vec x{m.m[0], m.m[1], m.m[2]}, y{m.m[4], m.m[5], m.m[6]}, z{m.m[8], m.m[9], m.m[10]};
+      Vec cx = cross(y, z), cy = cross(z, x), cz = cross(x, y);
+      const auto &n = bind[i].normal;
+      (*normals)[i] = unit((cx * n.x + cy * n.y + cz * n.z) * (dot(cx, x) < 0 ? -1.f : 1.f));
+    }
   }
 }
 size_t Model::bytes() const {
+  // Everything the model keeps resident: geometry, textures, skeleton and animation.
   size_t total = vertices.size() * sizeof(Vertex) + indices.size() * sizeof(uint32_t) +
-                 bind.size() * (sizeof(Vertex) + 32);
-  for (auto &image : images)
+                 parts.size() * sizeof(Part) + bind.size() * sizeof(Vertex) +
+                 jointIndex.size() * sizeof(jointIndex[0]) +
+                 jointWeight.size() * sizeof(jointWeight[0]) + skeleton.size() * sizeof(Node) +
+                 order.size() * sizeof(int) + joints.size() * sizeof(Joint) +
+                 jointBounds.size() * sizeof(jointBounds[0]);
+  for (const auto &image : images)
     total += image.bytes.size();
-  return total;
+  for (const auto &clip : clips) {
+    total += sizeof(Clip) + clip.name.size();
+    for (const auto &channel : clip.channels)
+      total += sizeof(Channel) + (channel.times.size() + channel.values.size()) * sizeof(float);
+  }
+  return total + nodes.dump().size();
 }
 Json Model::info() const {
   return {{"vertices", vertices.size()},

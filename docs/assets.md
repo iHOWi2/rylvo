@@ -50,7 +50,7 @@ rylvo assets convert source.fbx out/source-fbx.glb
 
 Install Blender 4.3+ separately. Set `BLENDER` to its executable path if it is not on `PATH`. Supported Blender import routes: `.blend`, `.fbx`, `.obj`, `.stl`, `.ply`, `.usd`, `.usda`, `.usdc`, `.usdz`, `.gltf`, `.glb`. The Blender build must provide the relevant importer. Only a new `.glb` destination is accepted; existing files are never overwritten. Conversion runs in a separate background Blender process with automatic script execution disabled. Use trusted source files and keep their textures/dependencies available.
 
-The active scene's visible meshes are exported with evaluated modifiers, no animation, skins or morph targets. OBJ/STL/PLY may carry less material data than glTF. The result is still subject to Rylvo's static-model limits; conversion does not guarantee identical Blender shaders. Tested with Blender 4.3.2: BLEND, FBX, OBJ, STL, PLY and a textured glTF→BLEND→GLB round-trip. USD-family routing is implemented but not yet validated with real files.
+The active scene's visible meshes are exported with evaluated modifiers as a **static** model: the converter does not carry animation, skins or morph targets. For animated characters, export glTF/GLB from Blender yourself (with animation) and load it natively. OBJ/STL/PLY may carry less material data than glTF. The result is still subject to Rylvo's static-model limits; conversion does not guarantee identical Blender shaders. Tested with Blender 4.3.2: BLEND, FBX, OBJ, STL, PLY and a textured glTF→BLEND→GLB round-trip. USD-family routing is implemented but not yet validated with real files.
 
 **Termux:** the installed Debian wrapper maps `~/Blender` to Blender's `/workspace`. Place the input and its dependencies under `~/Blender`; the helper maps these paths automatically. The final GLB can be written elsewhere. Other Termux Blender installations may require adapting the wrapper/path mapping.
 
@@ -60,7 +60,7 @@ The active scene's visible meshes are exported with evaluated modifiers, no anim
 - PNG/JPEG base color, tangent-space normal maps derived from UV gradients, metallic/roughness maps, material factors, local shadows, fog and water reflections.
 - One UV set (`TEXCOORD_0`); repeat wrapping and linear mipmapped filtering. Custom samplers, vertex colors, emission and advanced material extensions are not implemented.
 - Alpha masking and MSAA alpha-to-coverage. `BLEND` falls back to a 0.5 cutout, not sorted transparent glass.
-- No skeletal animation, morph animation, sparse accessors, Draco/meshopt compression, required glTF extensions or file-level GPU-instancing extension. Rylvo handles instancing between its own scene entities.
+- Skeletal and node animation import natively from glTF/GLB (see [animation.md](animation.md)); morph targets are not supported. No sparse accessors, Draco/meshopt compression, required glTF extensions or file-level GPU-instancing extension. Rylvo handles instancing between its own scene entities.
 - Per model: at most 2 million vertices, 2 million triangles, 4096 parts, 128 MiB declared buffer data and 32 million decoded texture pixels; individual textures are at most 4096². Scene decoded model data is limited to 256 MiB. GPU limits can be lower.
 
 Native glTF import is the preferred route for predictable materials. Blender conversion is an offline interchange aid, not a live Blender link or a full Blender renderer.

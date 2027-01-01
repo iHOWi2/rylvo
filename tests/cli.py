@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory() as tmp:
             return json.loads(proc.stdout.readline())
 
         info = request('version')
-        assert info['engine'] == 'rylvo' and info['protocol'] == 1 and 'render' in info['ops']
+        assert info['engine'] == 'rylvo' and info['protocol'] == 2 and 'render' in info['ops']
         # Blank lines are ignored; every other line gets exactly one reply.
         reply = raw('\n{"op":"inspect","id":"skiff","tag":{"n":1}}')
         assert reply['ok'] and reply['tag'] == {'n': 1}
@@ -425,7 +425,7 @@ with tempfile.TemporaryDirectory() as tmp:
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'python'))
     import rylvo
     with rylvo.Engine(scene, exe=exe) as engine:
-        assert engine.info['protocol'] == 1 and engine.look()['objects']
+        assert engine.info['protocol'] == 2 and engine.look()['objects']
         try:
             engine.inspect(id='nope')
             raise AssertionError('expected RylvoError')
@@ -801,7 +801,7 @@ with tempfile.TemporaryDirectory() as tmp:
         assert state['look_at'] == 'ferry' and state['follow']['id'] == 'ferry'
         assert list(state['animation']['entities']) == ['ferry'] and state['entities']['crate2']['position'] == [3, 0.5, 0]
         assert state['entities']['crate']['meta'] == {'value': 40}
-        assert [e['id'] for e in request('query', center=[0, 0, 0], radius=50, tag='cargo')['entities']] == ['crate', 'crate2']
+        assert [e['id'] for e in request('query', center=[0, 0, 0], radius=50, has_tag='cargo')['entities']] == ['crate', 'crate2']
         assert len(request('history')['undo']) == 4  # The batch is one step
         request('checkpoint', name='a')
         request('remove', ids=['crate2'])

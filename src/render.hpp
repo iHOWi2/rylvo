@@ -50,8 +50,16 @@ class Renderer {
       particleBuffer{};
   std::vector<float> particleData;
   int drawParticles(const World &world, float aspect, float focal, float flip);
-  float clock = 0; // Seconds of the frame being drawn, for skinned models
-  std::map<std::string, std::pair<float, std::vector<Mat4>>> poseCache;
+  double clock =
+      0; // Seconds of the frame being drawn, for skinned models (double: exact at late ticks)
+  // Joint palette per entity, valid for one model object, clip playback and time.
+  struct Pose {
+    const Model *model = nullptr;
+    std::vector<ClipPlayback> clips;
+    double clock = -1;
+    std::vector<Mat4> palette;
+  };
+  std::map<std::string, Pose> poseCache;
   bool movingModels{};
   int modelTriangles{}, modelDraws{}, modelInstances{};
   void syncModels(const World &world);
@@ -67,21 +75,28 @@ class Renderer {
   int lastTick = -1;
   // seconds drives animated shaders (negative: tick / 60); moved forces moving
   // geometry and shadows to update between ticks.
-  void frame(const World &world, int w, int h, float seconds = -1, bool moved = false);
+  void frame(const World &world, int w, int h, double seconds = -1, bool moved = false);
 
 public:
   explicit Renderer(bool visible = false);
-  void invalidate() { lastTick = -1; }
+  // Call after any change to the world outside stepping: batches, models and poses rebuild.
+  void invalidate() {
+    lastTick = -1;
+    poseCache.clear();
+  }
+  // advance moves a benchmark's private copy of the world (the session's own stepping,
+  // so bodies run in the physics engine); stills never step.
   Json capture(const World &world, int w, int h, const std::string &file, int repetitions,
-               bool sweep, bool encode = false);
+               bool sweep, bool encode = false,
+               const std::function<void(World &, int)> &advance = nullptr);
   // Renders one video frame and reads it back as RGBA rows, bottom row first.
-  void still(const World &world, int w, int h, float seconds, bool moved,
+  void still(const World &world, int w, int h, double seconds, bool moved,
              std::vector<unsigned char> &rgba);
   // Largest frame edge the GPU can render to.
   int maxSize() const;
   const char *gpu() const;
 #ifndef __ANDROID__
-  void play(World &world);
+  void play(World &world, const std::function<void(World &, int)> &advance);
 #endif
 };
 // Conservative view test for a box (flip mirrors it across the water). Returns false when

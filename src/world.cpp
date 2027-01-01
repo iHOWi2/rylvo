@@ -308,7 +308,7 @@ Entity entity(const Json &j, const std::string &path) {
       bad(join(path, "kind"), "unknown kind '" + kind + "'; expected one of " + kinds());
     fields(j,
            {"kind", "position", "velocity", "scale", "color", "rotation", "angular_velocity",
-            "body", "tags", "meta", "effect"},
+            "body", "tags", "meta", "effect", "variant"},
            path);
   }
   auto rotation = optional(j, "rotation");
@@ -323,6 +323,7 @@ Entity entity(const Json &j, const std::string &path) {
            vec(j, "angular_velocity", {}, -100, 100, path),
            body(j, path),
            false,
+           {},
            {},
            {},
            {},
@@ -383,6 +384,12 @@ Entity entity(const Json &j, const std::string &path) {
     if (meta->dump().size() > 16384)
       bad(join(path, "meta"), "at most 16 KiB of JSON");
     e.meta = *meta;
+  }
+  if (auto variant = optional(j, "variant")) {
+    if (!variant->is_number_integer() || variant->get<double>() < 0 ||
+        variant->get<double>() > 4294967295.0)
+      bad(join(path, "variant"), "expected an integer from 0 to 4294967295");
+    e.variant = variant->get<uint32_t>();
   }
   if (!e.body && j.contains("angular_velocity"))
     bad(join(path, "angular_velocity"), "only bodies spin; add a body");
@@ -557,6 +564,11 @@ void World::animate(double t) {
   for (const auto &[id, keys] : a.entities) {
     auto &e = entities.at(id);
     pose(id, t, e.position, e.rotation);
+    // A spline may swing past its keys; it is clipped to the world's limits so an
+    // animated world always stays valid (and savable).
+    e.position = {std::clamp(e.position.x, -10000.f, 10000.f),
+                  std::clamp(e.position.y, -10000.f, 10000.f),
+                  std::clamp(e.position.z, -10000.f, 10000.f)};
     if (auto v = sampleScalar(keys, &Key::scale, t))
       e.scale = *v;
     if (auto v =
@@ -565,8 +577,12 @@ void World::animate(double t) {
             }))
       e.color = *v;
   }
-  if (auto v = samplePosition(a.camera, t))
+  if (auto v = samplePosition(a.camera, t)) {
     camera = *v;
+    // Spline overshoot is clipped: never under water, never outside the world.
+    camera = {std::clamp(camera.x, -10000.f, 10000.f), std::clamp(camera.y, .1f, 10000.f),
+              std::clamp(camera.z, -10000.f, 10000.f)};
+  }
   for (auto [field, target] : {std::pair{&Key::yaw, &yaw}, std::pair{&Key::pitch, &pitch},
                                std::pair{&Key::roll, &roll}, std::pair{&Key::fov, &fov}})
     if (auto v = sampleScalar(a.camera, field, t))
@@ -784,6 +800,8 @@ Json World::snapshot(const fs::path &output) const {
       objects[id]["tags"] = e.tags;
     if (!e.meta.is_null())
       objects[id]["meta"] = e.meta;
+    if (e.variant)
+      objects[id]["variant"] = *e.variant;
     if (!e.clips.empty()) {
       auto list = Json::array();
       for (const auto &c : e.clips) {

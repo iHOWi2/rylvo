@@ -30,6 +30,12 @@ Json toJson(const std::optional<Hit> &hit);
 // entity. Foliage cards face the camera exactly as drawn and count as solid.
 class Spatial {
 public:
+  // Forgets everything, for changes sync cannot see (such as a reloaded procedural asset).
+  void clear() {
+    bodies.clear();
+    terrain = {};
+    seed = -1;
+  }
   // Rebuilds only entities whose placement changed since the last call.
   void sync(const World &world);
   std::optional<Hit> raycast(Vec origin, Vec direction, float range, bool water = true,
@@ -50,7 +56,8 @@ private:
   struct Body {
     Entity entity;
     float yaw = 0;
-    double time = -1; // Pose time of animated models
+    double time = -1;                   // Pose time of animated models
+    std::shared_ptr<const Model> model; // The model object measured (reload replaces it)
     bool cards = false;
     std::vector<Tri> tris;
     std::vector<Node> nodes;

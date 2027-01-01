@@ -23,7 +23,7 @@ description: Frame shots and animate Rylvo scenes with pitch, roll, look_at, fol
 ```
 - Camera keys: position, yaw, pitch, roll, fov. Environment: sun, daylight. Entities: position, rotation (quaternion), scale, color.
 - `time` is seconds from tick 0 and must increase. Properties interpolate between the keys that set them and hold outside.
-- `ease` on a key shapes the segment ending there: linear, in, out, in_out, step. `"path": "spline"` curves positions smoothly through keys.
+- `ease` on a key shapes the segment ending there: linear, in, out, in_out, step. `"path": "spline"` curves positions smoothly through keys; overshoot is clipped to the world (camera stays at y >= 0.1).
 - Rules: animated entities have no body or velocity (they push bodies). With look_at, don't key yaw/pitch; with follow, don't key camera position.
 
 ## Directing tips

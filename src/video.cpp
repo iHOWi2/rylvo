@@ -14,6 +14,7 @@
 #else
 #include <cerrno>
 #include <csignal>
+#include <signal.h>
 #include <fcntl.h>
 #include <spawn.h>
 #include <sys/wait.h>
@@ -131,6 +132,8 @@ VideoFormat videoFormat(const Json &request, const fs::path &file, int width, in
   }
   if (f.codec == "prores" && f.bitDepth != 10)
     invalid("bit_depth: prores is always 10-bit");
+  if (f.codec == "prores" && f.quality == "lossless")
+    invalid("quality: prores is never lossless; use h264, h265, vp9 or png");
   bool full = f.quality == "lossless"; // 4:4:4 keeps every pixel's colour
   if (!full && f.codec != "prores" && (width % 2 || height % 2))
     invalid("width and height must be even for 4:2:0 video");
@@ -150,11 +153,15 @@ VideoFormat videoFormat(const Json &request, const fs::path &file, int width, in
       a.insert(a.end(), {"-tag:v", "hvc1", "-x265-params",
                          full ? "log-level=error:lossless=1" : "log-level=error"});
   } else if (f.codec == "av1") {
+    // SVT-AV1 has no lossless mode (its CRF starts at 1); refuse instead of pretending.
+    if (full || f.crf == 0)
+      invalid("quality: av1 (SVT-AV1) has no lossless mode; use h264, h265, vp9 or png for "
+              "lossless, or a CRF from 1 to 63");
     a.insert(a.end(), {"-preset",
                        f.quality == "draft"  ? "10"
                        : f.quality == "high" ? "4"
                                              : "7",
-                       "-crf", std::to_string(std::max(f.crf, 1))});
+                       "-crf", std::to_string(f.crf)});
   } else if (f.codec == "vp9") {
     if (full)
       a.insert(a.end(), {"-lossless", "1"});
@@ -197,7 +204,8 @@ Encoder::Encoder(const fs::path &file, int width, int height, double fps, const 
   auto &s = *impl;
   s.file = file;
   s.temporary = file;
-  s.temporary.replace_extension(".rylvo-tmp" + file.extension().string());
+  s.temporary.replace_extension(".rylvo-tmp-" + std::to_string(std::rand()) +
+                                file.extension().string());
   s.log =
       fs::temp_directory_path() / ("rylvo-ffmpeg-" + std::to_string(std::rand()) + "-" +
                                    std::to_string(width) + "x" + std::to_string(height) + ".log");
@@ -292,7 +300,7 @@ void Encoder::write(const std::vector<unsigned char> &rgba) {
       continue;
     if (written <= 0) {
 #endif
-      finish(); // Reports ffmpeg's own error
+      stop(false); // Reports ffmpeg's own error, never commits a partial file
       throw Error("encoder_failed", "ffmpeg stopped reading frames");
     }
     data += written;
@@ -300,7 +308,9 @@ void Encoder::write(const std::vector<unsigned char> &rgba) {
   }
 }
 
-void Encoder::finish() {
+void Encoder::finish() { stop(true); }
+
+void Encoder::stop(bool commit) {
   auto &s = *impl;
   if (s.done)
     return;
@@ -329,6 +339,10 @@ void Encoder::finish() {
     throw Error(missing ? "unavailable" : "encoder_failed", message);
   }
   fs::remove(s.log, ignore);
+  if (!commit) {
+    fs::remove(s.temporary, ignore);
+    return;
+  }
   std::error_code error;
   fs::rename(s.temporary, s.file, error);
   if (error) {
@@ -337,15 +351,31 @@ void Encoder::finish() {
   }
 }
 
-Encoder::~Encoder() {
-  if (impl && !impl->done) {
-    try {
-      finish();
-    } catch (...) {
-    }
-    std::error_code ignore;
-    fs::remove(impl->file, ignore); // An unfinished recording is not kept
+void Encoder::abort() noexcept {
+  auto &s = *impl;
+  if (s.done)
+    return;
+  s.done = true;
+#ifdef _WIN32
+  CloseHandle(s.input);
+  TerminateProcess(s.process, 1);
+  WaitForSingleObject(s.process, INFINITE);
+  CloseHandle(s.process);
+#else
+  close(s.input);
+  kill(s.pid, SIGKILL);
+  int status = 0;
+  while (waitpid(s.pid, &status, 0) < 0 && errno == EINTR) {
   }
+#endif
+  std::error_code ignore;
+  fs::remove(s.temporary, ignore); // Only this attempt's files; the target is never touched
+  fs::remove(s.log, ignore);
+}
+
+Encoder::~Encoder() {
+  if (impl)
+    abort();
 }
 
 void downsample(const std::vector<unsigned char> &in, int width, int height, int factor,

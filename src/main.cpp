@@ -1,10 +1,12 @@
 #include "render.hpp"
 #include "model.hpp"
+#include "mesh.hpp"
 #include "query.hpp"
 #include "effects.hpp"
 #include "physics.hpp"
 #include "schema.hpp"
 #include "video.hpp"
+#include <algorithm>
 #include <chrono>
 #include <set>
 #include <fstream>
@@ -24,7 +26,7 @@
 namespace rylvo {
 namespace {
 namespace fs = std::filesystem;
-constexpr int protocolVersion = 1;
+constexpr int protocolVersion = 2; // 2: query filters with has_tag
 const char *platform() {
 #if defined(__ANDROID__)
   return "android";
@@ -85,7 +87,7 @@ const std::map<std::string, std::vector<std::string>> &operations() {
       {"pick", {"x", "y", "width", "height"}},
       {"project", {"points", "width", "height"}},
       {"look", {"width", "height", "columns", "rows"}},
-      {"query", {"center", "radius", "kind", "tag", "limit"}},
+      {"query", {"center", "radius", "kind", "has_tag", "limit"}},
       {"ground", {"x", "z"}},
       {"checkpoint", {"name"}},
       {"restore", {"name"}},
@@ -208,6 +210,56 @@ std::string name(const Json &cmd) {
 }
 
 Json failure(const std::exception &e);
+// A PNG take is written to a private sibling folder and published only when the whole
+// recording succeeded. Publishing replaces the previous take's frame_NNNNNN.png files
+// (and nothing else) in the destination; a failed take removes only its own folder.
+struct Staging {
+  fs::path target, folder;
+  bool committed = false;
+  explicit Staging(const fs::path &file) : target(file) {
+    if (fs::exists(target) && !fs::is_directory(target))
+      throw Error("invalid_request", "file: " + target.string() + " exists and is not a folder");
+    folder = fs::path(target).lexically_normal();
+    if (folder.filename().empty())
+      folder = folder.parent_path();
+    folder = folder.parent_path() /
+             ("." + folder.filename().string() + ".rylvo-take-" + std::to_string(std::rand()));
+    std::error_code error;
+    fs::create_directories(folder, error);
+    if (error)
+      throw Error("io_error", "cannot create " + folder.string() + ": " + error.message());
+  }
+  static bool frameName(const std::string &name) {
+    if (name.size() != 16 || name.rfind("frame_", 0) != 0 || name.substr(12) != ".png")
+      return false;
+    return std::all_of(name.begin() + 6, name.begin() + 12,
+                       [](char c) { return c >= '0' && c <= '9'; });
+  }
+  void commit() {
+    std::error_code error;
+    fs::create_directories(target, error);
+    if (error)
+      throw Error("io_error", "cannot create " + target.string() + ": " + error.message());
+    for (const auto &entry : fs::directory_iterator(target))
+      if (entry.is_regular_file() && frameName(entry.path().filename().string()))
+        fs::remove(entry.path(), error);
+    for (const auto &entry : fs::directory_iterator(folder)) {
+      fs::rename(entry.path(), target / entry.path().filename(), error);
+      if (error)
+        throw Error("io_error",
+                    "cannot publish " + entry.path().filename().string() + ": " + error.message());
+    }
+    committed = true;
+    fs::remove_all(folder, error);
+  }
+  ~Staging() {
+    if (!committed) {
+      std::error_code ignore;
+      fs::remove_all(folder, ignore);
+    }
+  }
+};
+
 struct Session {
   World world;
   std::unique_ptr<Renderer> renderer;
@@ -316,12 +368,16 @@ struct Session {
     if (std::max(rw, rh) > r.maxSize())
       throw Error("limit", "this GPU renders at most " + std::to_string(r.maxSize()) +
                                " pixels per side; lower the size or supersample");
-    long long ticks = std::llround(frames * 60.0 / fps);
+    // The clock advances by the clip length rounded to whole ticks, but never less than
+    // the tick the last frame needs, so the reported ticks always match the final tick.
+    long long ticks = std::max(std::llround(frames * 60.0 / fps),
+                               (long long)std::ceil((frames - 1) * 60.0 / fps - 1e-9));
     if (world.tick > 100000000 - ticks)
       throw Error("limit", "tick limit exceeded (at most 100000000)");
     std::unique_ptr<Encoder> encoder;
+    std::unique_ptr<Staging> staging;
     if (format.codec == "png")
-      fs::create_directories(file);
+      staging = std::make_unique<Staging>(file);
     else
       encoder = std::make_unique<Encoder>(file, w, h, fps, format);
     auto started = std::chrono::steady_clock::now(), reported = started;
@@ -351,7 +407,7 @@ struct Session {
       double t = target - double(done - 1);
       World shown = done == 0 || t >= 1 - 1e-9 ? world : between(previous, world, float(t));
       shown.animate((start + target) / 60.0); // Tracks and camera rigs at the exact frame time
-      r.still(shown, rw, rh, float((start + target) / 60.0), true, rendered);
+      r.still(shown, rw, rh, (start + target) / 60.0, true, rendered);
       const auto *frame = &rendered;
       if (factor > 1) {
         downsample(rendered, rw, rh, factor, scaled);
@@ -364,12 +420,11 @@ struct Session {
         std::snprintf(name, sizeof(name), "frame_%06lld.png", k + 1);
         auto png = encodePng(w, h, frame->data(), true);
         bytes += png.size();
-        replaceFile(fs::path(file) / name, [&](const fs::path &path) {
-          std::ofstream out(path, std::ios::binary);
-          out.write(reinterpret_cast<const char *>(png.data()), std::streamsize(png.size()));
-          out.close();
-          return bool(out);
-        });
+        std::ofstream out(staging->folder / name, std::ios::binary);
+        out.write(reinterpret_cast<const char *>(png.data()), std::streamsize(png.size()));
+        out.close();
+        if (!out)
+          throw Error("io_error", "cannot write " + (staging->folder / name).string());
       }
       auto now = std::chrono::steady_clock::now();
       if (now - reported > std::chrono::seconds(2)) {
@@ -382,7 +437,8 @@ struct Session {
     if (encoder) {
       encoder->finish();
       bytes = size_t(fs::file_size(file));
-    }
+    } else
+      staging->commit();
     double ms =
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started)
             .count();
@@ -402,6 +458,19 @@ struct Session {
     if (world.dynamic())
       result.update({{"contacts", contacts}, {"contacts_total", contactsTotal}});
     return result;
+  }
+  // The one way time moves: Jolt for scenes with bodies, kinematics and tracks otherwise.
+  static Json advance(Physics &engine, World &w, int frames) {
+    if (w.dynamic())
+      return engine.step(w, frames);
+    w.step(frames);
+    return Json::object();
+  }
+  // A procedural shape seeded by its id would change under a new id; pin the seed.
+  void keepShape(Json &entity, const std::string &id) const {
+    const auto &e = world.entities.at(id);
+    if (e.kind != "model" && e.kind != "effect" && !e.variant)
+      entity["variant"] = uint32_t(proceduralSeed(world, id, e) - unsigned(world.seed));
   }
   void changed() {
     physics.invalidate();
@@ -553,6 +622,7 @@ struct Session {
         entity["position"] = {p[0].get<float>() + offset.x, p[1].get<float>() + offset.y,
                               p[2].get<float>() + offset.z};
       }
+      keepShape(entity, id);
       next["entities"][copy] = entity;
       adopt(next);
       return {{"id", copy}, {"entities", world.entities.size()}};
@@ -592,6 +662,7 @@ struct Session {
         throw Error("conflict", "to: entity " + to + " already exists");
       auto next = scene();
       next["entities"][to] = next["entities"][id];
+      keepShape(next["entities"][to], id);
       next["entities"].erase(id);
       // References follow the new name.
       if (next.contains("look_at") && next["look_at"] == id)
@@ -679,7 +750,8 @@ struct Session {
       float radius = real(cmd, "radius", 0, 0, 100000);
       field(cmd, "radius");
       std::string kind = cmd.contains("kind") ? text(cmd, "kind") : "";
-      std::string tag = cmd.contains("tag") ? text(cmd, "tag") : "";
+      std::string tag =
+          cmd.contains("has_tag") ? text(cmd, "has_tag") : ""; // "tag" is the reply id
       int limit = integer(cmd.value("limit", Json(512)), 1, 512, "limit");
       spatial.sync(world);
       auto found = Json::array();
@@ -773,6 +845,8 @@ struct Session {
         next["entities"][id] = field(cmd, "entity");
       }
       world = World::parse(next, world.folder, op == "place" ? &world : nullptr);
+      if (op == "reload")
+        spatial.clear();
       changed();
     } else if (op == "patch") {
       auto next = world.snapshot();
@@ -781,10 +855,8 @@ struct Session {
         invalid("data: expected object (JSON Merge Patch)");
       next.merge_patch(patch);
       world = World::parse(next, world.folder, &world);
-      physics.invalidate();
-      if (renderer && (patch.contains("entities") || patch.contains("seed") ||
-                       patch.contains("landscape") || patch.contains("tick")))
-        renderer->invalidate();
+      changed(); // Any field (animation tracks, clips, weather...) can change what is drawn
+
     } else if (op == "step") {
       int frames = integer(field(cmd, "frames"), 0, 36000, "frames");
       if (world.dynamic()) {
@@ -817,7 +889,13 @@ struct Session {
           throw Error("gpu_unavailable", error.what());
         }
       }
-      auto result = renderer->capture(world, w, h, file, frames, sweep, encode);
+      // A benchmark steps its own copy of the world with its own physics engine, the
+      // same way step and record do, and leaves the session untouched.
+      Physics bench;
+      auto result = renderer->capture(world, w, h, file, frames, sweep, encode,
+                                      [&](World &copy, int n) { advance(bench, copy, n); });
+      if (op == "bench")
+        result["physics"] = world.dynamic();
       if (op == "render" && flag(cmd, "objects"))
         result["objects"] = look(Json::object(), w, h)["objects"];
       return result;
@@ -887,7 +965,21 @@ Json replay(Session &session, const std::string &file) {
   std::ifstream in(file, std::ios::binary);
   if (!in)
     throw Error("io_error", "cannot read " + file);
-  static const std::set<std::string> timed = {"render", "bench", "record", "version"};
+  // Fields that legitimately differ between runs or machines; everything else in a reply
+  // (sizes, codec, frames, ticks, version, protocol...) must match.
+  static const std::map<std::string, std::set<std::string>> volatileFields = {
+      {"render", {"gpu", "mean_ms", "png", "triangles", "submitted_triangles"}},
+      {"bench", {"gpu", "mean_ms", "triangles", "submitted_triangles"}},
+      {"record", {"gpu", "render_fps", "bytes"}},
+      {"version", {"platform", "root"}}};
+  auto normal = [&](const std::string &op, Json reply) {
+    auto found = volatileFields.find(op);
+    if (found != volatileFields.end() && reply.is_object() && reply.contains("result") &&
+        reply["result"].is_object())
+      for (const auto &key : found->second)
+        reply["result"].erase(key);
+    return reply;
+  };
   std::string line;
   int count = 0, matched = 0, number = 0;
   auto mismatches = Json::array();
@@ -910,7 +1002,7 @@ Json replay(Session &session, const std::string &file) {
     std::string op = request.is_object() && request.contains("op") && request["op"].is_string()
                          ? request["op"].get<std::string>()
                          : "";
-    bool same = timed.contains(op) ? got["ok"] == expected["ok"] : got == expected;
+    bool same = normal(op, got) == normal(op, expected);
     count++;
     if (same)
       matched++;
@@ -1093,7 +1185,12 @@ int main(int argc, char **argv) try {
 #ifdef __ANDROID__
     throw Error("unavailable", "play needs a desktop; use render or serve on Termux");
 #else
-    Renderer(true).play(session.world);
+    Renderer(true).play(session.world, [&](World &w, int n) {
+      try {
+        Session::advance(session.physics, w, n);
+      } catch (const Error &) { // Leaving the world stops motion; the viewer stays open
+      }
+    });
     return 0;
 #endif
   }

@@ -115,6 +115,9 @@ struct Physics::Impl {
   std::map<std::string, BodyID> bodies;
   std::map<std::string, float> buoyancy; // Water density / body density
   std::map<std::string, RefConst<Shape>> shapes;
+  // Model objects behind cached model shapes, kept alive so their address (part of the
+  // key) stays unique; a reload makes a new object and therefore a new shape.
+  std::map<std::string, std::shared_ptr<const Model>> owners;
   bool dirty = true;
 
   // Collision shape in the entity's own frame: origin at its base point, unrotated.
@@ -122,8 +125,14 @@ struct Physics::Impl {
     char scale[32];
     std::snprintf(scale, sizeof(scale), "%a", e.scale);
     bool unique = e.kind != "box" && e.kind != "pine" && e.kind != "model";
+    std::shared_ptr<const Model> owner;
+    char identity[32] = "";
+    if (e.kind == "model") {
+      owner = world.models.at(e.asset);
+      std::snprintf(identity, sizeof(identity), "%p", static_cast<const void *>(owner.get()));
+    }
     auto key = std::string(dynamic ? "d|" : "s|") + e.kind + "|" + scale + "|" + e.asset + "|" +
-               (unique ? std::to_string(world.seed) + "|" + id : "");
+               identity + "|" + (unique ? std::to_string(proceduralSeed(world, id, e)) : "");
     if (auto found = shapes.find(key); found != shapes.end())
       return found->second;
     RefConst<Shape> made;
@@ -193,11 +202,25 @@ struct Physics::Impl {
         made = lifted(new BoxShapeSettings(Vec3::sReplicate(s / 4), 0), s / 4);
     }
     shapes[key] = made;
+    if (owner)
+      owners[key] = owner;
     return made;
   }
 
   void build(const World &world) {
     initialize();
+    // Drop shapes of model objects the world no longer uses (reloaded or removed assets).
+    for (auto it = owners.begin(); it != owners.end();) {
+      bool used = false;
+      for (const auto &[name, model] : world.models)
+        used |= model == it->second;
+      if (used)
+        ++it;
+      else {
+        shapes.erase(it->first);
+        it = owners.erase(it);
+      }
+    }
     system = std::make_unique<PhysicsSystem>();
     system->Init(1024, 0, 65536, 16384, broadPhase, layerVsBroadPhase, layerPairs);
     system->SetGravity(Vec3(0, -world.physics.gravity, 0));

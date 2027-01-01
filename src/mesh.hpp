@@ -13,4 +13,6 @@ Mesh geometry(const World &world, bool mobile, int &landscapeVertices);
 // The triangles geometry() emits for one entity, and for the distant landscape.
 Mesh entityMesh(const World &world, const std::string &id, const Entity &entity);
 Mesh landscapeMesh(const World &world);
+// Seed of an entity's procedural shape: world seed plus variant, or derived from the id.
+unsigned proceduralSeed(const World &world, const std::string &id, const Entity &entity);
 } // namespace rylvo

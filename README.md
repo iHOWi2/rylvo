@@ -48,7 +48,7 @@ JSONL
 
 Change the light and lens with `{"op":"patch","data":{"daylight":1,"fov":34}}`. Camera and lighting patches reuse the existing geometry. See the [protocol](docs/protocol.md) for ranges, entity types and benchmark methodology.
 
-Test with `python3 tests/cli.py build/rylvo examples/cove.json`. Add `--gpu` to exercise scene changes, cached reflections, target resizing, imported models, instancing and PNG output. Previews are downsampled from 2560×1440 Android captures on a Mali-G57 MC2.
+Test with `python3 tests/cli.py build/rylvo examples/cove.json`. `python3 tests/regressions.py build/rylvo [--gpu]` replays editor sequences that must match a fresh session and failures that must leave files untouched. Add `--gpu` to exercise scene changes, cached reflections, target resizing, imported models, instancing and PNG output. Previews are downsampled from 2560×1440 Android captures on a Mali-G57 MC2.
 
 ## Assets and Blender
 
