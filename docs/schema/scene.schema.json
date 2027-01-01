@@ -454,6 +454,11 @@
           "description": "Free JSON kept with the entity (up to 16 KiB): game state, notes, links.",
           "type": "object"
         },
+        "parent": {
+          "description": "Attach to another entity: position and rotation become relative to it and it carries this one along (bodies and animated parents included). Attached entities cannot have a body, velocity or track.",
+          "minLength": 1,
+          "type": "string"
+        },
         "position": {
           "$ref": "#/$defs/point",
           "description": "Base point of the entity in world units (about metres)."
@@ -1130,6 +1135,13 @@
           "maximum": 20000,
           "minimum": 0,
           "type": "number"
+        },
+        "wind": {
+          "default": 0,
+          "description": "Air drag coefficient: weather.wind pushes bodies with 0.5 x 1.2 x wind x area x |v|^2 (about 1 for a box). 0 leaves bodies unaffected.",
+          "maximum": 10,
+          "minimum": 0,
+          "type": "number"
         }
       },
       "type": "object"
@@ -1197,6 +1209,377 @@
       "maximum": 100000000,
       "minimum": 0,
       "type": "integer"
+    },
+    "triggers": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "actions": {
+            "items": {
+              "description": "One action. Strings may use $entity (who fired it), $trigger and $n (times fired).",
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "patch": {
+                      "description": "JSON Merge Patch of the scene",
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "patch"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "impulse": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "velocity": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 3,
+                          "minItems": 3,
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "velocity"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "impulse"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "velocity": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "velocity": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 3,
+                          "minItems": 3,
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "velocity"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "velocity"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "color": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "color": {
+                          "items": {
+                            "type": "number"
+                          },
+                          "maxItems": 3,
+                          "minItems": 3,
+                          "type": "array"
+                        },
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "color"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "color"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "tag": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "add": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "remove": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "tag"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "meta": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "set": {
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "set"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "meta"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "remove": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "remove"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "spawn": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "entity": {
+                          "type": "object"
+                        },
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "entity"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "spawn"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "effect": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "duration": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 86400,
+                          "type": "number"
+                        },
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "effect"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "clip": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "loop": {
+                          "type": "boolean"
+                        },
+                        "name": {
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "speed": {
+                          "type": "number"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "clip"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "maxItems": 32,
+            "type": "array"
+          },
+          "cooldown": {
+            "description": "Seconds between firings",
+            "maximum": 86400,
+            "minimum": 0,
+            "type": "number"
+          },
+          "on": {
+            "default": "enter",
+            "enum": [
+              "enter",
+              "exit",
+              "inside"
+            ]
+          },
+          "once": {
+            "default": false,
+            "type": "boolean"
+          },
+          "state": {
+            "description": "Written by snapshots: who is inside, times fired, last tick",
+            "type": "object"
+          },
+          "who": {
+            "additionalProperties": false,
+            "properties": {
+              "ids": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "type": "array"
+              },
+              "kinds": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "type": "array"
+              },
+              "tags": {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 64,
+                "minItems": 1,
+                "type": "array"
+              }
+            },
+            "type": "object"
+          },
+          "zone": {
+            "additionalProperties": false,
+            "description": "An axis-aligned box (size) or a sphere (radius); an entity is inside when its base point is",
+            "properties": {
+              "center": {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              "radius": {
+                "exclusiveMinimum": 0,
+                "maximum": 10000,
+                "type": "number"
+              },
+              "size": {
+                "description": "Box size",
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              }
+            },
+            "required": [
+              "center"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "zone"
+        ],
+        "type": "object"
+      },
+      "description": "Zones checked every tick; when entities enter, leave or stay, their actions change the world. step and record report what fired.",
+      "maxProperties": 64,
+      "type": "object"
     },
     "weather": {
       "additionalProperties": false,

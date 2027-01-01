@@ -386,16 +386,19 @@ struct Session {
     World previous = world;
     auto contacts = Json::array();
     size_t contactsTotal = 0;
+    auto fired = Json::array();
+    size_t firedTotal = 0;
     auto advance = [&] {
       previous = world;
-      if (world.dynamic()) {
-        auto events = physics.step(world, 1);
-        contactsTotal += events["contacts_total"].get<size_t>();
-        for (auto &c : events["contacts"])
-          if (contacts.size() < 256)
-            contacts.push_back(c);
-      } else
-        world.step(1);
+      auto events = Session::advance(physics, world, 1);
+      contactsTotal += events.value("contacts_total", size_t(0));
+      for (auto &c : events.value("contacts", Json::array()))
+        if (contacts.size() < 256)
+          contacts.push_back(c);
+      firedTotal += events.value("triggers_total", size_t(0));
+      for (auto &e : events.value("triggers", Json::array()))
+        if (fired.size() < 256)
+          fired.push_back(e);
       done++;
     };
     std::vector<unsigned char> rendered, scaled;
@@ -457,14 +460,45 @@ struct Session {
                    {"ticks", ticks}});
     if (world.dynamic())
       result.update({{"contacts", contacts}, {"contacts_total", contactsTotal}});
+    if (!world.triggers.empty())
+      result.update({{"triggers", fired}, {"triggers_total", firedTotal}});
     return result;
   }
   // The one way time moves: Jolt for scenes with bodies, kinematics and tracks otherwise.
+  // With triggers, time moves one tick at a time so zones are checked every tick; actions
+  // change the world between ticks and the physics engine is rebuilt after them.
   static Json advance(Physics &engine, World &w, int frames) {
-    if (w.dynamic())
-      return engine.step(w, frames);
-    w.step(frames);
-    return Json::object();
+    if (w.triggers.empty()) {
+      if (w.dynamic())
+        return engine.step(w, frames);
+      w.step(frames);
+      return Json::object();
+    }
+    if (frames < 0 || frames > 36000 || w.tick > 100000000 - frames)
+      throw Error("limit", "tick limit exceeded (at most 100000000)");
+    auto contacts = Json::array(), fired = Json::array();
+    size_t contactsTotal = 0, firedTotal = 0;
+    for (int n = 0; n < frames; n++) {
+      if (w.dynamic()) {
+        auto events = engine.step(w, 1);
+        contactsTotal += events["contacts_total"].get<size_t>();
+        for (auto &c : events["contacts"])
+          if (contacts.size() < 256)
+            contacts.push_back(c);
+      } else
+        w.step(1);
+      auto events = w.fire();
+      if (!events.empty())
+        engine.invalidate();
+      firedTotal += events.size();
+      for (auto &e : events)
+        if (fired.size() < 256)
+          fired.push_back(e);
+    }
+    Json out = {{"triggers", fired}, {"triggers_total", firedTotal}};
+    if (w.dynamic() || contactsTotal)
+      out.update({{"contacts", contacts}, {"contacts_total", contactsTotal}});
+    return out;
   }
   // A procedural shape seeded by its id would change under a new id; pin the seed.
   void keepShape(Json &entity, const std::string &id) const {
@@ -652,6 +686,16 @@ struct Session {
         for (const auto &[key, track] : next["animation"]["entities"].items())
           if (!next["entities"].contains(key))
             used("animation.entities." + key);
+      for (const auto &[key, other] : next["entities"].items())
+        if (other.contains("parent") &&
+            !next["entities"].contains(other["parent"].get<std::string>()))
+          used("entities." + key + ".parent");
+      if (next.contains("triggers"))
+        for (const auto &[key, trigger] : next["triggers"].items())
+          if (trigger.contains("who") && trigger["who"].contains("ids"))
+            for (const auto &item : trigger["who"]["ids"])
+              if (!next["entities"].contains(item.get<std::string>()))
+                used("triggers." + key + ".who.ids");
       adopt(next);
       return {{"removed", ids}, {"entities", world.entities.size()}};
     }
@@ -665,6 +709,15 @@ struct Session {
       keepShape(next["entities"][to], id);
       next["entities"].erase(id);
       // References follow the new name.
+      for (auto &[key, other] : next["entities"].items())
+        if (other.contains("parent") && other["parent"] == id)
+          other["parent"] = to;
+      if (next.contains("triggers"))
+        for (auto &[key, trigger] : next["triggers"].items())
+          if (trigger.contains("who") && trigger["who"].contains("ids"))
+            for (auto &item : trigger["who"]["ids"])
+              if (item == id)
+                item = to;
       if (next.contains("look_at") && next["look_at"] == id)
         next["look_at"] = to;
       if (next.contains("follow") && next["follow"]["id"] == id)
@@ -860,8 +913,8 @@ struct Session {
 
     } else if (op == "step") {
       int frames = integer(field(cmd, "frames"), 0, 36000, "frames");
-      if (world.dynamic()) {
-        auto events = physics.step(world, frames);
+      if (world.dynamic() || !world.triggers.empty()) {
+        auto events = advance(physics, world, frames);
         events["tick"] = world.tick;
         events["entities"] = world.entities.size();
         return events;

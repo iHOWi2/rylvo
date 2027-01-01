@@ -837,6 +837,11 @@
               "description": "Free JSON kept with the entity (up to 16 KiB): game state, notes, links.",
               "type": "object"
             },
+            "parent": {
+              "description": "Attach to another entity: position and rotation become relative to it and it carries this one along (bodies and animated parents included). Attached entities cannot have a body, velocity or track.",
+              "minLength": 1,
+              "type": "string"
+            },
             "position": {
               "description": "Base point of the entity in world units (about metres).",
               "items": {

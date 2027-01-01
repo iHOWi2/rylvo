@@ -1,0 +1,149 @@
+{
+  "camera": [
+    0,
+    4,
+    14
+  ],
+  "pitch": -10,
+  "landscape": false,
+  "sun": 0.25,
+  "daylight": 0.7,
+  "weather": {
+    "wind": [
+      3,
+      0
+    ]
+  },
+  "physics": {
+    "wind": 1
+  },
+  "grade": {
+    "preset": "cinematic",
+    "bloom": 0.3
+  },
+  "entities": {
+    "raft": {
+      "kind": "boat",
+      "position": [
+        0,
+        0,
+        0
+      ]
+    },
+    "lamp": {
+      "kind": "box",
+      "position": [
+        0,
+        2.2,
+        0
+      ],
+      "scale": 0.4,
+      "color": [
+        0.2,
+        0.2,
+        0.25
+      ],
+      "parent": "raft"
+    },
+    "ball": {
+      "kind": "box",
+      "position": [
+        0,
+        9,
+        0
+      ],
+      "scale": 0.5,
+      "body": {},
+      "tags": [
+        "ball"
+      ],
+      "color": [
+        0.9,
+        0.3,
+        0.2
+      ]
+    },
+    "sparks": {
+      "kind": "effect",
+      "position": [
+        0,
+        2.6,
+        0
+      ],
+      "parent": "raft",
+      "effect": {
+        "type": "sparks",
+        "burst": 60,
+        "start": 1000
+      }
+    }
+  },
+  "animation": {
+    "entities": {
+      "raft": [
+        {
+          "time": 0,
+          "position": [
+            -1,
+            0,
+            0
+          ]
+        },
+        {
+          "time": 4,
+          "position": [
+            1,
+            0,
+            0
+          ]
+        }
+      ]
+    }
+  },
+  "triggers": {
+    "hit": {
+      "zone": {
+        "center": [
+          0,
+          2,
+          0
+        ],
+        "size": [
+          4,
+          2,
+          4
+        ]
+      },
+      "who": {
+        "tags": [
+          "ball"
+        ]
+      },
+      "once": true,
+      "actions": [
+        {
+          "color": {
+            "id": "lamp",
+            "color": [
+              1,
+              0.85,
+              0.3
+            ]
+          }
+        },
+        {
+          "effect": {
+            "id": "sparks"
+          }
+        },
+        {
+          "patch": {
+            "grade": {
+              "exposure": 0.3
+            }
+          }
+        }
+      ]
+    }
+  }
+}

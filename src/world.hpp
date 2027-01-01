@@ -7,6 +7,7 @@
 #include <vector>
 #include <nlohmann/json.hpp>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 
@@ -99,14 +100,17 @@ struct Entity {
   // Procedural shape seed (rocks, islands, trees...). Absent: derived from the id, so
   // rename and duplicate store it explicitly to keep the shape.
   std::optional<uint32_t> variant;
-  Json material;   // Model material override (null: the model's own materials)
-  std::string key; // Key of the model in World::models: the asset, plus the material if any
+  std::string parent; // Entity this one is attached to; position/rotation are then relative
+  Vec local;          // Position in the parent's frame (parented entities)
+  Quat localRotation; // Rotation relative to the parent
+  Json material;      // Model material override (null: the model's own materials)
+  std::string key;    // Key of the model in World::models: the asset, plus the material if any
   // Full orientation, including the legacy model yaw.
   Quat orientation() const { return kind == "model" ? rotation * yawQuat(yaw) : rotation; }
   // Entities that change position over time; they are redrawn every tick.
   bool moving() const {
-    return body || animated || !clips.empty() || velocity.x != 0 || velocity.y != 0 ||
-           velocity.z != 0;
+    return body || animated || !clips.empty() || !parent.empty() || velocity.x != 0 ||
+           velocity.y != 0 || velocity.z != 0;
   }
 };
 // Camera axes. yaw 0 looks toward -Z and positive yaw turns right; positive pitch
@@ -168,10 +172,27 @@ struct Grade {
 };
 bool gradeField(const std::string &name);
 float gradeNumber(const std::string &name, const Json &value, const std::string &path);
+struct World;
+void parseTriggers(const Json &j, World &w);
+Json triggerSnapshot(const World &w);
 Grade parseGrade(const Json &j, const std::filesystem::path &folder, const Grade *cache);
 std::shared_ptr<const Lut> loadCube(const std::filesystem::path &file);
+// A zone that runs actions when entities enter, leave or stay in it (checked every tick).
+struct Trigger {
+  Vec center, size;
+  float radius = 0;                          // > 0: a sphere; otherwise a box of size
+  std::vector<std::string> ids, tags, kinds; // Who counts (empty: every entity but effects)
+  int on = 0;                                // 0 enter, 1 exit, 2 inside (every tick)
+  bool once = false;
+  double cooldown = 0; // Seconds between firings
+  Json actions, source;
+  std::set<std::string> inside; // State: who is in the zone now
+  int fired = 0, last = -1;     // State: times fired, tick of the last firing
+  bool contains(Vec p) const;
+  bool accepts(const std::string &id, const struct Entity &e) const;
+};
 struct PhysicsSettings {
-  float gravity = 9.81f, waterDensity = 1000, seabed = -30;
+  float gravity = 9.81f, waterDensity = 1000, seabed = -30, wind = 0;
   bool operator==(const PhysicsSettings &) const = default;
 };
 struct Model;
@@ -195,6 +216,11 @@ struct World {
   std::shared_ptr<const Panorama> panorama;
   float skyRotation = 0, skyExposure = 0;
   Grade grade = {};
+  std::map<std::string, Trigger> triggers = {};
+  // Runs the triggers for the current tick and returns what fired.
+  Json fire();
+  // Places parented entities from their parents (called by animate).
+  void resolveParents();
   CameraBasis basis() const { return cameraBasis(yaw, pitch, roll); }
   // Applies animation tracks, follow and look_at at a time in seconds.
   void animate(double seconds);

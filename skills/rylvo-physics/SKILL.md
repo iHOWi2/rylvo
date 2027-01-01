@@ -32,3 +32,4 @@ Scene settings: `"physics": {"gravity": 9.81, "water_density": 1000, "seabed": -
 - Animated entities cannot have bodies; to move a body, set its `velocity` in a patch.
 - Any patch, place or restore rebuilds bodies; splitting steps (60 + 60 = 120) does not change results.
 - Integration is 60 Hz; there is no air drag, so free fall after 1 s is exactly 9.81 m/s.
+- Wind: `"physics": {"wind": 1}` with `weather.wind` pushes bodies. Attached entities (`parent`) can ride on bodies; trigger actions (`impulse`, `velocity`) kick them (see rylvo-behaviors).

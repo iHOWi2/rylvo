@@ -30,7 +30,8 @@ small draft first, then raise size, fps and quality. For shots, set pitch/roll, 
 with follow, and add keyframes under "animation" (camera, environment, entities) before recording. Entities of kind
 "effect" emit smoke, fire, steam, sparks or splashes; "weather" adds rain, snow, fog, wind and waves.
 asset_search and asset_fetch bring in free models, PBR materials (an entity's "material", for example on
-asset "builtin:cube" or "builtin:plane") and HDRI skies ("sky": {"hdri": ...}); credits go to CREDITS.md."""
+asset "builtin:cube" or "builtin:plane") and HDRI skies ("sky": {"hdri": ...}); credits go to CREDITS.md.
+"parent" attaches entities to others; "triggers" run actions when entities enter zones; "grade" colour-grades frames."""
 
 
 def log(*parts):

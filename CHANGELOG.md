@@ -2,7 +2,15 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.13.0 · unreleased
+## 0.14.0 · unreleased
+
+### Added
+- Attached entities: `parent` makes position and rotation relative to another entity, which carries the child along (static, moving, animated or simulated parents; up to 16 levels).
+- Triggers: zones (box or sphere) with `who` filters that fire on enter, exit or inside, with `once` and `cooldown`, running actions: impulse, velocity, color, tag, meta, remove, spawn, effect, clip and any scene patch, with `$entity`, `$trigger` and `$n` placeholders. step and record report what fired; trigger state is saved and undoable.
+- `physics.wind`: air drag that lets `weather.wind` push bodies.
+- docs/behaviors.md, skill rylvo-behaviors, examples/raft.json, tests/behaviors.py.
+
+## 0.13.0
 
 ### Added
 - Colour grading: the scene field `grade` with exposure, brightness, contrast, gamma, saturation, vibrance, temperature, tint, shadows, highlights, split toning (`shadow_tint`, `highlight_tint`), fade, bloom, sharpening, chromatic aberration, vignette, film grain and 3D .cube LUTs, plus presets (cinematic, vivid, warm, cold, noir, vintage, dreamy). Applied to render, record, bench and the viewer; a neutral grade leaves frames bit-identical.
