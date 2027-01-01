@@ -398,4 +398,89 @@ void main(){
   pixel=vec4(lit*a,a*(1.-glowing)); // Premultiplied; glowing particles add light
 }
 )glsl";
+
+// Post-processing: bloom (bright pass, separable blur) and the colour grade.
+constexpr auto bloomPrep = R"glsl(
+in vec2 uv;
+uniform sampler2D gSource;
+uniform vec2 gTexel;
+uniform float gThreshold;
+out vec4 pixel;
+vec3 lin(vec2 p){return pow(texture(gSource,p).rgb,vec3(2.2));}
+void main(){
+  vec3 c=(lin(uv+gTexel*vec2(-.5,-.5))+lin(uv+gTexel*vec2(.5,-.5))+lin(uv+gTexel*vec2(-.5,.5))+lin(uv+gTexel*vec2(.5,.5)))*.25;
+  float l=max(c.r,max(c.g,c.b)),knee=.5*gThreshold+1e-4;
+  float soft=clamp(l-gThreshold+knee,0.,2.*knee);
+  soft=soft*soft/(4.*knee);
+  pixel=vec4(c*max(soft,l-gThreshold)/max(l,1e-4),1.);
+}
+)glsl";
+constexpr auto blur = R"glsl(
+in vec2 uv;
+uniform sampler2D gSource;
+uniform vec2 gStep;
+out vec4 pixel;
+void main(){
+  vec3 c=texture(gSource,uv).rgb*.2270270;
+  c+=(texture(gSource,uv+gStep*1.3846154).rgb+texture(gSource,uv-gStep*1.3846154).rgb)*.3162162;
+  c+=(texture(gSource,uv+gStep*3.2307692).rgb+texture(gSource,uv-gStep*3.2307692).rgb)*.0702703;
+  pixel=vec4(c,1.);
+}
+)glsl";
+constexpr auto grade = R"glsl(
+in vec2 uv;
+uniform sampler2D gFrame, gBloom;
+uniform highp sampler3D gLut;
+uniform vec2 gTexel;
+uniform float gAspect, gSeed, gExposure, gBrightness, gContrast, gSaturation, gVibrance, gGamma,
+  gTemperature, gTint, gShadows, gHighlights, gFade, gVignette, gGrain, gSharpen, gChromatic, gBloomAmount,
+  gLutStrength, gRolloff;
+uniform vec3 gShadowTint, gHighlightTint, gLutLow, gLutRange;
+uniform vec2 gLutMap; // scale, offset for texel centres
+uniform bool gUseLut;
+out vec4 pixel;
+const vec3 luma=vec3(.2126,.7152,.0722);
+void main(){
+  vec2 d=uv-.5;
+  vec3 c=texture(gFrame,uv).rgb;
+  if(gChromatic>0.){
+    vec2 o=d*gChromatic*.012;
+    c=vec3(texture(gFrame,uv+o).r,c.g,texture(gFrame,uv-o).b);
+  }
+  if(gSharpen>0.){
+    vec3 n=texture(gFrame,uv+vec2(gTexel.x,0.)).rgb+texture(gFrame,uv-vec2(gTexel.x,0.)).rgb+
+           texture(gFrame,uv+vec2(0.,gTexel.y)).rgb+texture(gFrame,uv-vec2(0.,gTexel.y)).rgb;
+    c=clamp(c+gSharpen*(c-n*.25),0.,1.);
+  }
+  c=pow(c,vec3(2.2)); // Linear light
+  if(gBloomAmount>0.)c+=texture(gBloom,uv).rgb*gBloomAmount;
+  c*=exp2(gExposure);
+  vec3 wb=vec3(1.+.2*gTemperature,1.-.2*gTint,1.-.2*gTemperature);
+  c*=wb/dot(wb,luma);
+  float l=dot(c,luma);
+  c*=1.+gShadows*.8*(1.-smoothstep(0.,.35,l))+gHighlights*.6*smoothstep(.35,1.,l);
+  c*=mix(gShadowTint,gHighlightTint,smoothstep(.05,.6,l));
+  c=.18*pow(max(c,0.)/.18,vec3(gContrast));
+  // Soft highlight roll-off, only when exposure, bloom, contrast or highlights push past white
+  c=mix(c,mix(c,.8+.2*(1.-exp(-(c-.8)/.2)),step(.8,c)),gRolloff);
+  c=pow(max(c,0.),vec3(1./2.2)); // Display
+  c+=gBrightness*.35;
+  c=pow(max(c,0.),vec3(1./gGamma));
+  float y=dot(c,luma);
+  c=mix(vec3(y),c,gSaturation);
+  float chroma=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b));
+  c=mix(vec3(y),c,1.+gVibrance*(1.-clamp(chroma,0.,1.)));
+  c+=gFade*(.15-.15*c);
+  c=clamp(c,0.,1.);
+  if(gUseLut)
+    c=mix(c,texture(gLut,clamp((c-gLutLow)/gLutRange,0.,1.)*gLutMap.x+gLutMap.y).rgb,gLutStrength);
+  float v=length(d*vec2(gAspect,1.))/length(vec2(gAspect,1.)*.5);
+  c*=1.-gVignette*.85*smoothstep(.35,1.,v);
+  if(gGrain>0.){
+    float n=fract(sin(dot(gl_FragCoord.xy+gSeed*vec2(37.1,17.3),vec2(12.9898,78.233)))*43758.5453)-.5;
+    c+=n*gGrain*.2*(1.-.5*dot(c,luma));
+  }
+  pixel=vec4(clamp(c,0.,1.),1.);
+}
+)glsl";
 } // namespace rylvo::shaders

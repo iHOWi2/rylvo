@@ -455,6 +455,15 @@ Track track(const Json &keys, const std::string &path,
     scalar("snow", key.snow, 0, 1);
     scalar("fog", key.fog, 0, 1);
     scalar("waves", key.waves, 0, 3);
+    if (auto g = k.find("grade"); g != k.end()) {
+      if (!g->is_object() || g->empty())
+        bad(join(where, "grade"), "expected an object of grade values");
+      for (const auto &[name, value] : g->items()) {
+        if (!gradeField(name))
+          bad(join(join(where, "grade"), name), "not a keyable grade value");
+        key.grade[name] = gradeNumber(name, value, join(join(where, "grade"), name));
+      }
+    }
     if (key.position && std::string_view(path) == "animation.camera" && key.position->y < .1f)
       bad(join(where, "position[1]"), "must be at least 0.1 (above the water)");
     result.push_back(key);
@@ -541,6 +550,29 @@ std::optional<Vec> samplePosition(const Track &keys, double t) {
                               .5f;
                      });
 }
+// Value of one grade field at time t, from the environment keys that set it.
+std::optional<float> sampleGrade(const Track &keys, const std::string &name, double t) {
+  const Key *before = nullptr, *after = nullptr;
+  for (const auto &key : keys) {
+    if (!key.grade.contains(name))
+      continue;
+    if (key.time <= t)
+      before = &key;
+    else {
+      after = &key;
+      break;
+    }
+  }
+  if (!before && !after)
+    return std::nullopt;
+  if (!after)
+    return before->grade.at(name);
+  if (!before)
+    return after->grade.at(name);
+  float u = ease(float((t - before->time) / (after->time - before->time)), after->ease);
+  float a = before->grade.at(name), b = after->grade.at(name);
+  return a + (b - a) * u;
+}
 std::optional<float> sampleScalar(const Track &keys, std::optional<float> Key::*field, double t) {
   return sample<float>(keys, field, t, [](float a, float b, float u, const Key *, const Key *) {
     return a + (b - a) * u;
@@ -569,6 +601,12 @@ void World::animate(double t) {
         std::pair{&Key::fog, &weather.fog}, std::pair{&Key::waves, &weather.waves}})
     if (auto v = sampleScalar(a.environment, field, t))
       *target = *v;
+  if (grade.animated) {
+    grade.values = grade.base;
+    for (auto &[name, value] : grade.values)
+      if (auto v = sampleGrade(a.environment, name, t))
+        value = *v;
+  }
   for (const auto &[id, keys] : a.entities) {
     auto &e = entities.at(id);
     pose(id, t, e.position, e.rotation);
@@ -627,7 +665,7 @@ int integer(const Json &v, int lo, int hi, const std::string &path) {
 World World::parse(const Json &j, const fs::path &folder, const World *cache) {
   fields(j,
          {"camera", "yaw", "pitch", "roll", "sun", "daylight", "fov", "seed", "tick", "landscape",
-          "physics", "weather", "sky", "look_at", "follow", "animation", "entities"},
+          "physics", "weather", "sky", "grade", "look_at", "follow", "animation", "entities"},
          "");
   auto landscape = optional(j, "landscape");
   if (landscape && !landscape->is_boolean())
@@ -735,6 +773,8 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
     if ((kind == "island" || kind == "woodland") && ++islands > 48)
       throw Error("limit", path + ": at most 48 islands and woodlands");
   }
+  if (auto grade = optional(j, "grade"))
+    w.grade = parseGrade(*grade, folder, cache ? &cache->grade : nullptr);
   if (auto sky = optional(j, "sky")) {
     fields(*sky, {"hdri", "rotation", "exposure"}, "sky");
     Json file = need(*sky, "hdri", "sky");
@@ -785,8 +825,8 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
     if (auto c = optional(*tracks, "camera"))
       anim.camera = track(*c, "animation.camera", {"position", "yaw", "pitch", "roll", "fov"});
     if (auto e = optional(*tracks, "environment"))
-      anim.environment =
-          track(*e, "animation.environment", {"sun", "daylight", "rain", "snow", "fog", "waves"});
+      anim.environment = track(*e, "animation.environment",
+                               {"sun", "daylight", "rain", "snow", "fog", "waves", "grade"});
     if (auto list = optional(*tracks, "entities")) {
       if (!list->is_object())
         bad("animation.entities", "expected tracks by entity id");
@@ -812,6 +852,14 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
         if (key.position)
           bad("animation.camera", "the position comes from follow; remove it or follow");
     anim.source["animation"] = *tracks;
+  }
+  if (std::any_of(anim.environment.begin(), anim.environment.end(),
+                  [](const Key &k) { return !k.grade.empty(); })) {
+    if (w.grade.source.is_null()) { // Keyframes alone: start from neutral values
+      w.grade = parseGrade(Json::object(), folder, nullptr);
+      w.grade.source = nullptr;
+    }
+    w.grade.animated = true;
   }
   w.animate(w.tick / 60.0);
   return w;
@@ -876,6 +924,12 @@ Json World::snapshot(const fs::path &output) const {
                 {"entities", objects}};
   for (const auto &[key, value] : animation.source.items())
     scene[key] = value;
+  if (!grade.source.is_null()) {
+    scene["grade"] = grade.source;
+    if (grade.source.contains("lut") && !output.empty())
+      scene["grade"]["lut"] =
+          relocateMaterial(grade.source["lut"], folder, fs::absolute(output).parent_path());
+  }
   if (sky.is_object()) {
     scene["sky"] = sky;
     if (!output.empty())

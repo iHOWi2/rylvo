@@ -10,7 +10,8 @@ Short, task-focused instructions for AI agents, in the [Agent Skills](https://do
 | [rylvo-camera-animation](rylvo-camera-animation/SKILL.md) | Pitch, roll, look_at, follow, keyframe tracks |
 | [rylvo-effects](rylvo-effects/SKILL.md) | Smoke, fire, sparks, splashes, rain, snow, fog, wind, waves |
 | [rylvo-video](rylvo-video/SKILL.md) | record: codecs, sizes, quality, workflow |
-| [rylvo-assets](rylvo-assets/SKILL.md) | glTF models and the Poly Haven library |
+| [rylvo-grading](rylvo-grading/SKILL.md) | Colour grading, lens effects, LUTs, presets, keyed grades |
+| [rylvo-assets](rylvo-assets/SKILL.md) | Free models, PBR materials and HDRI skies, with credits |
 
 **Using them**
 - **MCP:** `rylvo mcp` serves every skill as a resource, `rylvo://skills/NAME`; capable clients list them automatically.

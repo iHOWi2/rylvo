@@ -594,6 +594,9 @@
           "minimum": 0,
           "type": "number"
         },
+        "grade": {
+          "$ref": "#/$defs/gradeValues"
+        },
         "rain": {
           "maximum": 1,
           "minimum": 0,
@@ -621,6 +624,147 @@
       "required": [
         "time"
       ],
+      "type": "object"
+    },
+    "gradeValues": {
+      "additionalProperties": false,
+      "description": "Colour grading values to key.",
+      "minProperties": 1,
+      "properties": {
+        "bloom": {
+          "default": 0,
+          "description": "Glow around bright areas",
+          "maximum": 2,
+          "minimum": 0,
+          "type": "number"
+        },
+        "bloom_radius": {
+          "default": 1,
+          "description": "Bloom size",
+          "maximum": 4,
+          "minimum": 0.25,
+          "type": "number"
+        },
+        "bloom_threshold": {
+          "default": 0.75,
+          "description": "Brightness where bloom starts",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "brightness": {
+          "default": 0,
+          "description": "Lifts or lowers the whole image",
+          "maximum": 1,
+          "minimum": -1,
+          "type": "number"
+        },
+        "chromatic": {
+          "default": 0,
+          "description": "Chromatic aberration toward the edges",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "contrast": {
+          "default": 1,
+          "description": "Around mid grey; 1 is neutral",
+          "maximum": 3,
+          "minimum": 0,
+          "type": "number"
+        },
+        "exposure": {
+          "default": 0,
+          "description": "Stops of exposure",
+          "maximum": 5,
+          "minimum": -5,
+          "type": "number"
+        },
+        "fade": {
+          "default": 0,
+          "description": "Raises blacks for a faded film look",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "gamma": {
+          "default": 1,
+          "description": "Midtone brightness; above 1 brighter",
+          "maximum": 5,
+          "minimum": 0.2,
+          "type": "number"
+        },
+        "grain": {
+          "default": 0,
+          "description": "Film grain, different every frame",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "highlights": {
+          "default": 0,
+          "description": "Brightens (positive) or recovers bright areas",
+          "maximum": 1,
+          "minimum": -1,
+          "type": "number"
+        },
+        "lut_strength": {
+          "default": 1,
+          "description": "Mix of the LUT",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "saturation": {
+          "default": 1,
+          "description": "0 is black and white",
+          "maximum": 3,
+          "minimum": 0,
+          "type": "number"
+        },
+        "shadows": {
+          "default": 0,
+          "description": "Lifts (positive) or crushes dark areas",
+          "maximum": 1,
+          "minimum": -1,
+          "type": "number"
+        },
+        "sharpen": {
+          "default": 0,
+          "description": "Unsharp mask",
+          "maximum": 2,
+          "minimum": 0,
+          "type": "number"
+        },
+        "temperature": {
+          "default": 0,
+          "description": "White balance: positive warmer, negative cooler",
+          "maximum": 1,
+          "minimum": -1,
+          "type": "number"
+        },
+        "tint": {
+          "default": 0,
+          "description": "Positive magenta, negative green",
+          "maximum": 1,
+          "minimum": -1,
+          "type": "number"
+        },
+        "vibrance": {
+          "default": 0,
+          "description": "Saturates muted colours more than vivid ones",
+          "maximum": 1,
+          "minimum": -1,
+          "type": "number"
+        },
+        "vignette": {
+          "default": 0,
+          "description": "Darkens the corners",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
       "type": "object"
     },
     "path": {
@@ -764,6 +908,186 @@
       "maximum": 85,
       "minimum": 20,
       "type": "number"
+    },
+    "grade": {
+      "additionalProperties": false,
+      "description": "Colour grading and lens effects on every rendered and recorded frame (not on look/pick, which see the scene itself). Values can be keyed in animation.environment under \"grade\".",
+      "properties": {
+        "bloom": {
+          "default": 0,
+          "description": "Glow around bright areas",
+          "maximum": 2,
+          "minimum": 0,
+          "type": "number"
+        },
+        "bloom_radius": {
+          "default": 1,
+          "description": "Bloom size",
+          "maximum": 4,
+          "minimum": 0.25,
+          "type": "number"
+        },
+        "bloom_threshold": {
+          "default": 0.75,
+          "description": "Brightness where bloom starts",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "brightness": {
+          "default": 0,
+          "description": "Lifts or lowers the whole image",
+          "maximum": 1,
+          "minimum": -1,
+          "type": "number"
+        },
+        "chromatic": {
+          "default": 0,
+          "description": "Chromatic aberration toward the edges",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "contrast": {
+          "default": 1,
+          "description": "Around mid grey; 1 is neutral",
+          "maximum": 3,
+          "minimum": 0,
+          "type": "number"
+        },
+        "exposure": {
+          "default": 0,
+          "description": "Stops of exposure",
+          "maximum": 5,
+          "minimum": -5,
+          "type": "number"
+        },
+        "fade": {
+          "default": 0,
+          "description": "Raises blacks for a faded film look",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "gamma": {
+          "default": 1,
+          "description": "Midtone brightness; above 1 brighter",
+          "maximum": 5,
+          "minimum": 0.2,
+          "type": "number"
+        },
+        "grain": {
+          "default": 0,
+          "description": "Film grain, different every frame",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "highlight_tint": {
+          "description": "RGB multiplier for bright tones",
+          "items": {
+            "maximum": 2,
+            "minimum": 0,
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "highlights": {
+          "default": 0,
+          "description": "Brightens (positive) or recovers bright areas",
+          "maximum": 1,
+          "minimum": -1,
+          "type": "number"
+        },
+        "lut": {
+          "description": "3D .cube LUT applied after the grade, relative to the scene",
+          "minLength": 1,
+          "type": "string"
+        },
+        "lut_strength": {
+          "default": 1,
+          "description": "Mix of the LUT",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "preset": {
+          "description": "Starting values; other fields override them",
+          "enum": [
+            "none",
+            "cinematic",
+            "vivid",
+            "warm",
+            "cold",
+            "noir",
+            "vintage",
+            "dreamy"
+          ]
+        },
+        "saturation": {
+          "default": 1,
+          "description": "0 is black and white",
+          "maximum": 3,
+          "minimum": 0,
+          "type": "number"
+        },
+        "shadow_tint": {
+          "description": "RGB multiplier for dark tones (split toning); [1, 1, 1] is neutral",
+          "items": {
+            "maximum": 2,
+            "minimum": 0,
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "shadows": {
+          "default": 0,
+          "description": "Lifts (positive) or crushes dark areas",
+          "maximum": 1,
+          "minimum": -1,
+          "type": "number"
+        },
+        "sharpen": {
+          "default": 0,
+          "description": "Unsharp mask",
+          "maximum": 2,
+          "minimum": 0,
+          "type": "number"
+        },
+        "temperature": {
+          "default": 0,
+          "description": "White balance: positive warmer, negative cooler",
+          "maximum": 1,
+          "minimum": -1,
+          "type": "number"
+        },
+        "tint": {
+          "default": 0,
+          "description": "Positive magenta, negative green",
+          "maximum": 1,
+          "minimum": -1,
+          "type": "number"
+        },
+        "vibrance": {
+          "default": 0,
+          "description": "Saturates muted colours more than vivid ones",
+          "maximum": 1,
+          "minimum": -1,
+          "type": "number"
+        },
+        "vignette": {
+          "default": 0,
+          "description": "Darkens the corners",
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "type": "object"
     },
     "landscape": {
       "default": true,

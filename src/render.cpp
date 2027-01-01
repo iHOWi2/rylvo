@@ -392,6 +392,7 @@ void Renderer::frame(const World &world, int w, int h, double seconds, bool move
     glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
     glBindFramebuffer(GL_FRAMEBUFFER, image.fbo);
   }
+  post(world, w, h);
   checkGL("frame");
   lastTick = world.tick;
 }
@@ -476,6 +477,116 @@ std::vector<unsigned char> encodePng(int w, int h, const unsigned char *rgba, bo
     throw std::runtime_error("PNG encoding failed");
   return png;
 }
+void Renderer::post(const World &world, int w, int h) {
+  shown = image.fbo;
+  const auto &g = world.grade;
+  if (!g.active())
+    return;
+  if (!gradeProgram) {
+    gradeProgram = program(shaders::fullscreen, shaders::grade);
+    bloomProgram = program(shaders::fullscreen, shaders::bloomPrep);
+    blurProgram = program(shaders::fullscreen, shaders::blur);
+    glGenVertexArrays(1, &postVao);
+  }
+  glDisable(GL_DEPTH_TEST);
+  glDisable(GL_BLEND);
+  glBindVertexArray(postVao);
+  glActiveTexture(GL_TEXTURE12);
+  glBindTexture(GL_TEXTURE_2D, image.texture);
+  float bloom = g["bloom"];
+  if (bloom > 0) {
+    int bw = std::max(1, w / 2), bh = std::max(1, h / 2);
+    bloomA.bind(bw, bh);
+    glUseProgram(bloomProgram);
+    glUniform1i(glGetUniformLocation(bloomProgram, "gSource"), 12);
+    glUniform2f(glGetUniformLocation(bloomProgram, "gTexel"), 1.f / float(w), 1.f / float(h));
+    glUniform1f(glGetUniformLocation(bloomProgram, "gThreshold"), g["bloom_threshold"]);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glUseProgram(blurProgram);
+    glUniform1i(glGetUniformLocation(blurProgram, "gSource"), 13);
+    float radius = g["bloom_radius"] * float(std::max(bw, bh)) / 640.f; // Same look at any size
+    for (int pass = 0; pass < 3; pass++) {
+      for (int axis = 0; axis < 2; axis++) {
+        (axis ? bloomA : bloomB).bind(bw, bh);
+        glActiveTexture(GL_TEXTURE13);
+        glBindTexture(GL_TEXTURE_2D, (axis ? bloomB : bloomA).texture);
+        glUniform2f(glGetUniformLocation(blurProgram, "gStep"), axis ? 0 : radius / float(bw),
+                    axis ? radius / float(bh) : 0);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+      }
+      radius *= 1.8f;
+    }
+    glActiveTexture(GL_TEXTURE13);
+    glBindTexture(GL_TEXTURE_2D, bloomA.texture);
+  }
+  if (g.lut != lutImage) {
+    lutImage = g.lut;
+    if (lutImage) {
+      if (!lutTexture)
+        glGenTextures(1, &lutTexture);
+      glActiveTexture(GL_TEXTURE14);
+      glBindTexture(GL_TEXTURE_3D, lutTexture);
+      glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+      glTexParameteri(GL_TEXTURE_3D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+      for (auto wrap : {GL_TEXTURE_WRAP_S, GL_TEXTURE_WRAP_T, GL_TEXTURE_WRAP_R})
+        glTexParameteri(GL_TEXTURE_3D, wrap, GL_CLAMP_TO_EDGE);
+      glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+      int n = lutImage->size;
+      glTexImage3D(GL_TEXTURE_3D, 0, GL_RGB16F, n, n, n, 0, GL_RGB, GL_FLOAT, lutImage->rgb.data());
+    }
+  }
+  glActiveTexture(GL_TEXTURE14);
+  glBindTexture(GL_TEXTURE_3D, lutImage ? lutTexture : 0);
+  graded.bind(w, h);
+  auto p = gradeProgram;
+  glUseProgram(p);
+  auto set = [&](const char *name, float value) {
+    glUniform1f(glGetUniformLocation(p, name), value);
+  };
+  glUniform1i(glGetUniformLocation(p, "gFrame"), 12);
+  glUniform1i(glGetUniformLocation(p, "gBloom"), 13);
+  glUniform1i(glGetUniformLocation(p, "gLut"), 14);
+  glUniform2f(glGetUniformLocation(p, "gTexel"), 1.f / float(w), 1.f / float(h));
+  set("gAspect", float(w) / float(h));
+  set("gSeed", float(std::fmod(clock * 60, 997.0)));
+  for (auto [uniform, field] : {std::pair{"gExposure", "exposure"},
+                                {"gBrightness", "brightness"},
+                                {"gContrast", "contrast"},
+                                {"gSaturation", "saturation"},
+                                {"gVibrance", "vibrance"},
+                                {"gGamma", "gamma"},
+                                {"gTemperature", "temperature"},
+                                {"gTint", "tint"},
+                                {"gShadows", "shadows"},
+                                {"gHighlights", "highlights"},
+                                {"gFade", "fade"},
+                                {"gVignette", "vignette"},
+                                {"gGrain", "grain"},
+                                {"gSharpen", "sharpen"},
+                                {"gChromatic", "chromatic"},
+                                {"gLutStrength", "lut_strength"}})
+    set(uniform, g[field]);
+  set("gBloomAmount", bloom);
+  set("gRolloff", std::clamp(std::max(g["exposure"], 0.f) + bloom +
+                                 std::max(g["contrast"] - 1, 0.f) + std::max(g["highlights"], 0.f),
+                             0.f, 1.f));
+  glUniform3f(glGetUniformLocation(p, "gShadowTint"), g.shadowTint.x, g.shadowTint.y,
+              g.shadowTint.z);
+  glUniform3f(glGetUniformLocation(p, "gHighlightTint"), g.highlightTint.x, g.highlightTint.y,
+              g.highlightTint.z);
+  glUniform1i(glGetUniformLocation(p, "gUseLut"), lutImage != nullptr);
+  if (lutImage) {
+    auto low = lutImage->low, range = lutImage->high - lutImage->low;
+    float n = float(lutImage->size);
+    glUniform3f(glGetUniformLocation(p, "gLutLow"), low.x, low.y, low.z);
+    glUniform3f(glGetUniformLocation(p, "gLutRange"), range.x, range.y, range.z);
+    glUniform2f(glGetUniformLocation(p, "gLutMap"), (n - 1) / n, .5f / n);
+  }
+  glDrawArrays(GL_TRIANGLES, 0, 3);
+  glActiveTexture(GL_TEXTURE0);
+  glEnable(GL_DEPTH_TEST);
+  shown = graded.fbo;
+}
 void Renderer::syncSky(const World &world) {
   if (world.panorama != skyImage) {
     skyImage = world.panorama;
@@ -503,7 +614,7 @@ void Renderer::still(const World &world, int w, int h, double seconds, bool move
                      std::vector<unsigned char> &rgba) {
   frame(world, w, h, seconds, moved);
   rgba.resize(size_t(w) * size_t(h) * 4);
-  glBindFramebuffer(GL_FRAMEBUFFER, image.fbo);
+  glBindFramebuffer(GL_FRAMEBUFFER, shown);
   glPixelStorei(GL_PACK_ALIGNMENT, 1);
   glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
   if (glGetError() != GL_NO_ERROR)
@@ -563,7 +674,7 @@ Json Renderer::capture(const World &world, int w, int h, const std::string &file
     stats["sweep"] = sweep;
   if (still) {
     std::vector<unsigned char> data(w * h * 4);
-    glBindFramebuffer(GL_FRAMEBUFFER, image.fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, shown);
     glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, data.data());
     if (glGetError() != GL_NO_ERROR)
       throw std::runtime_error("readback failed");
