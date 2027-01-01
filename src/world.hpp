@@ -52,6 +52,13 @@ void save(const std::string &path, const Json &j);
 // never observe a partially written file. write returns false on failure.
 void replaceFile(const std::filesystem::path &path,
                  const std::function<bool(const std::filesystem::path &)> &write);
+// Confines every file the protocol reads or writes (scene saves, PNGs, models and
+// their dependencies) to one folder. Without a root, paths are unrestricted.
+void setRoot(const std::filesystem::path &folder);
+const std::filesystem::path *root();
+// Returns path unchanged, or throws Error("forbidden") if it resolves outside the
+// root, following symbolic links.
+const std::filesystem::path &confine(const std::filesystem::path &path);
 // Drops the "[json.exception.kind.N] " prefix from nlohmann/json messages.
 std::string plain(const char *message);
 } // namespace rylvo

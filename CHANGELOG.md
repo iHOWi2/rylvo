@@ -5,6 +5,9 @@ All notable changes to Rylvo are documented here. The project follows [Semantic 
 ## 0.3.1 · unreleased
 
 ### Added
+- `--root DIR` confines every file the protocol reads or writes to one folder, following symbolic links. Violations fail with the new `forbidden` code.
+- libFuzzer targets for scene parsing (with snapshot round-trip and mesh-generation checks) and glTF/GLB import, a seed corpus, and a 4-minute CI fuzzing job.
+- CONTRIBUTING.md with build, test, sanitizer, fuzzing and formatting instructions.
 - `rylvo --version`, `-h`, and the `version` op / `rylvo version` command. It reports the engine and protocol versions, platform, every op with its accepted fields, entity kinds and limits, so agents can discover capabilities at runtime.
 - Every failure reply has a stable machine-readable `code`: `invalid_request`, `invalid_field`, `unknown_op`, `parse_error`, `not_found`, `limit`, `out_of_bounds`, `io_error`, `asset_error`, `gpu_unavailable`, `unavailable`.
 - Optional request `tag` (any JSON value), echoed in the reply to correlate requests.
@@ -18,6 +21,7 @@ All notable changes to Rylvo are documented here. The project follows [Semantic 
 - Unknown one-shot commands fail before the scene is loaded.
 
 ### Fixed
+- glTF accessors with offsets or strides that are not multiples of their component size caused misaligned reads (undefined behavior, found by fuzzing). They are now rejected as the glTF specification requires, and GLB binary chunks are copied to aligned memory.
 - `save`, `render` and the one-shot `patch`/`step`/`place` outputs are written to a temporary file and renamed into place, so an interrupted write never leaves a truncated scene or PNG.
 - `rylvo assets` without a subcommand reported "missing scene path".
 - Non-numeric one-shot arguments reported a raw JSON parser error.

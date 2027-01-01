@@ -50,7 +50,7 @@ Bytes resource(const fs::path &folder, std::string uri, size_t limit) {
           "expected local relative URI");
   auto relative = fs::relative(folder / path, folder);
   require(!relative.empty() && *relative.begin() != "..", "dependency outside model folder");
-  return readFile(folder / path, limit);
+  return readFile(confine(folder / path), limit);
 }
 Vec cross(Vec a, Vec b) {
   return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
@@ -249,9 +249,11 @@ Model::Model(const fs::path &source) try {
       b.data = bytes.data();
     } else {
       require(!i && data->bin && b.size <= data->bin_size, "missing binary chunk");
-      b.data = const_cast<void *>(data->bin);
+      // Copy the GLB chunk so accessor alignment depends on the allocation, not the file layout.
+      auto bin = static_cast<const uint8_t *>(data->bin);
+      b.data = external.emplace_back(bin, bin + b.size).data();
     }
-    budget -= b.uri ? external.back().size() : b.size;
+    budget -= external.back().size();
   }
   for (size_t i = 0; i < data->buffer_views_count; ++i) {
     auto &v = data->buffer_views[i];
@@ -264,6 +266,11 @@ Model::Model(const fs::path &source) try {
     require(!a.is_sparse && a.buffer_view && a.count && a.count <= 6000000 && a.stride <= 252 &&
                 a.offset <= a.buffer_view->size,
             "invalid or sparse accessor");
+    // glTF requires component-aligned offsets and strides; misaligned reads are undefined.
+    auto component = cgltf_component_size(a.component_type);
+    require(component && (a.buffer_view->offset + a.offset) % component == 0 &&
+                a.stride % component == 0,
+            "misaligned accessor");
   }
   require(cgltf_validate(data) == cgltf_result_success, "invalid glTF structure");
   Import importer{*this, path.parent_path(), {}};

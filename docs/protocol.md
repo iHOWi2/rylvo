@@ -66,6 +66,7 @@ Every failure has a stable `code` in addition to the human-readable `error`: `{"
 | `io_error` | A file could not be read or written |
 | `asset_error` | A glTF/GLB file is missing, invalid or unsupported |
 | `gpu_unavailable` | No OpenGL 3.3 / GLES 3 context could be created |
+| `forbidden` | A path resolves outside the `--root` folder |
 | `unavailable` | The feature is not available on this platform or install |
 
 Any request may carry a `tag` (any JSON value), which is copied into its reply. Requests with fields their op does not accept are rejected. Blank lines are ignored.
@@ -73,3 +74,7 @@ Any request may carry a `tag` (any JSON value), which is copied into its reply. 
 `{"op":"version"}` (or `rylvo version`) returns the engine `version`, the `protocol` number (currently 1, incremented on incompatible changes), `platform`, every op with its accepted fields, the entity `kinds` and numeric `limits`.
 
 Files written by `save`, `render` and the one-shot commands are first written beside the target as `NAME.rylvo-tmp` and then renamed over it.
+
+## Confining file access
+
+Pass `--root DIR` to any scene command, for example `rylvo serve scene.json --root .`, when requests come from an agent you do not fully trust. Every file the protocol reads or writes must then resolve inside `DIR`: `save` and `render` outputs, `model` files, entity `asset` references and the files they depend on. Paths are resolved through symbolic links, so a link pointing outside the folder is rejected too. Violations fail with `code: "forbidden"` and leave the scene unchanged; `version` reports the active `root`. The scene named on the command line and one-shot `patch` files are chosen by the operator and are not restricted.

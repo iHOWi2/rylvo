@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <fstream>
+#include <optional>
 
 namespace rylvo {
 namespace fs = std::filesystem;
@@ -14,6 +15,27 @@ Json catalog() {
           {"tower", "tower"},
           {"island", "rocky island"},
           {"woodland", "forested island"}};
+}
+namespace {
+std::optional<fs::path> sandbox;
+}
+void setRoot(const fs::path &folder) {
+  std::error_code error;
+  auto full = fs::canonical(folder, error);
+  if (error || !fs::is_directory(full))
+    throw Error("io_error", "--root must be an existing folder: " + folder.string());
+  sandbox = full;
+}
+const fs::path *root() { return sandbox ? &*sandbox : nullptr; }
+const fs::path &confine(const fs::path &path) {
+  if (!sandbox)
+    return path;
+  std::error_code error;
+  auto full = fs::weakly_canonical(fs::absolute(path, error), error);
+  auto relative = full.lexically_relative(*sandbox);
+  if (error || relative.empty() || relative.is_absolute() || *relative.begin() == "..")
+    throw Error("forbidden", path.string() + " is outside the --root folder");
+  return path;
 }
 std::string plain(const char *message) {
   std::string text(message);
@@ -163,7 +185,9 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
         model = cache->models.at(e.asset);
       else
         try {
-          model = std::make_shared<Model>(folder / e.asset);
+          model = std::make_shared<Model>(confine(folder / e.asset));
+        } catch (const Error &error) {
+          throw Error(error.code, path + ".asset: " + error.what());
         } catch (const std::exception &error) {
           throw Error("asset_error", path + ".asset: " + error.what());
         }
@@ -233,6 +257,7 @@ Json load(const std::string &path) {
   }
 }
 void replaceFile(const fs::path &path, const std::function<bool(const fs::path &)> &write) {
+  confine(path);
   auto temporary = path;
   temporary += ".rylvo-tmp";
   std::error_code ignored;

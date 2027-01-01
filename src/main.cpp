@@ -88,6 +88,7 @@ Json version() {
           {"version", RYLVO_VERSION},
           {"protocol", protocolVersion},
           {"platform", platform()},
+          {"root", root() ? Json(root()->generic_string()) : Json()},
           {"ops", ops},
           {"kinds", kinds},
           {"limits",
@@ -159,7 +160,7 @@ struct Session {
     }
     if (op == "model") {
       try {
-        return Model(world.folder / text(cmd, "file")).info();
+        return Model(confine(world.folder / text(cmd, "file"))).info();
       } catch (const Error &) {
         throw;
       } catch (const std::exception &error) {
@@ -203,6 +204,8 @@ struct Session {
         sweep = it->get<bool>();
       }
       auto file = op == "render" ? text(cmd, "file") : "";
+      if (!file.empty())
+        confine(file); // Fail before rendering, not after.
       if (!renderer) {
         try {
           renderer = std::make_unique<Renderer>();
@@ -313,6 +316,7 @@ const char *usage =
     "    render out.png [width height]\n"
     "    bench frames [width height]\n"
     "    serve                  JSON lines on stdin, one reply per request\n"
+    "  --root DIR (any scene command): read and write files only inside DIR\n"
 #ifndef __ANDROID__
     "    play                   live viewport (WASD, arrows, Esc)\n"
 #endif
@@ -330,6 +334,19 @@ int main(int argc, char **argv) try {
     throw std::runtime_error("could not restart with Android library paths");
   }
 #endif
+  // --root DIR may appear anywhere after the command; strip it before positional parsing.
+  std::vector<char *> args(argv, argv + argc);
+  for (size_t i = 2; i < args.size();)
+    if (std::string(args[i]) == "--root") {
+      if (i + 1 >= args.size())
+        invalid("--root needs a folder");
+      setRoot(args[i + 1]);
+      args.erase(args.begin() + i, args.begin() + i + 2);
+    } else
+      i++;
+  argc = int(args.size());
+  args.push_back(nullptr);
+  argv = args.data();
   std::string op = argc > 1 ? argv[1] : "";
   if (argc < 2 || op == "--help" || op == "-h" || op == "help") {
     std::cout << usage;

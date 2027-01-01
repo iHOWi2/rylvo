@@ -152,6 +152,15 @@ with tempfile.TemporaryDirectory() as tmp:
     model = Path(tmp) / 'flag.gltf'
     model.write_text(json.dumps(gltf))
     cli('assets', 'inspect', 'flag.gltf', ok=False)
+    # Misaligned accessors are invalid glTF and would be undefined behavior to read.
+    misaligned = json.loads(json.dumps(gltf))
+    misaligned['buffers'][0] = {'byteLength': len(data) + 4, 'uri': 'data:application/octet-stream;base64,' +
+                                __import__('base64').b64encode(data + bytes(4)).decode()}
+    misaligned['accessors'][0]['byteOffset'] = 2
+    misaligned['bufferViews'][0]['byteLength'] = len(data) + 4
+    (Path(tmp) / 'misaligned.gltf').write_text(json.dumps(misaligned))
+    assert 'misaligned' in json.loads(subprocess.run([exe, 'assets', 'inspect', 'misaligned.gltf'],
+                                      cwd=tmp, capture_output=True, text=True).stdout)['error']
     dependency = Path(tmp) / 'flag mesh.bin'
     dependency.write_bytes(data)
     assert cli('assets', 'inspect', 'flag.gltf') == info
@@ -211,3 +220,28 @@ with tempfile.TemporaryDirectory() as tmp:
         assert 'asset' not in request('inspect', id='flag')
         proc.stdin.close()
         assert proc.wait(timeout=10) == 0
+
+    # --root confines protocol file access, including symbolic links and model assets.
+    jail = Path(tmp) / 'jail'
+    jail.mkdir()
+    (jail / 'scene.json').write_text(Path(scene).read_text())
+    with subprocess.Popen([exe, 'serve', 'scene.json', '--root', '.'], cwd=jail, text=True,
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE) as proc:
+        assert request('version')['root']
+        request('save', file='inside.json')
+        forbidden = [dict(op='save', file='../out.json'), dict(op='save', file=str(model)),
+                     dict(op='render', file='../out.png', width=64, height=64),
+                     dict(op='model', file='../flag.glb'),
+                     dict(op='place', id='m', entity=dict(kind='model', asset='../flag.glb',
+                                                          position=[0, 0, 0]))]
+        if os.name != 'nt':
+            (jail / 'escape').symlink_to(tmp)
+            forbidden.append(dict(op='save', file='escape/out.json'))
+        for item in forbidden:
+            reply = raw(json.dumps(item))
+            assert reply['code'] == 'forbidden', (item, reply)
+        assert 'm' not in request('inspect')['entities']
+        proc.stdin.close()
+        assert proc.wait(timeout=10) == 0
+    assert (jail / 'inside.json').exists() and not (Path(tmp) / 'out.json').exists()
+    cli('inspect', scene, '--root', 'no-such-folder', ok=False)

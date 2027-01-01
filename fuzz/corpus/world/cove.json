@@ -1,0 +1,14 @@
+{
+  "camera": [0, 3.3, 14],
+  "sun": 0.23,
+  "seed": 41,
+  "entities": {
+    "skiff": {"kind":"boat", "position":[-2.4,0,1], "velocity":[0.18,0,0], "scale":1.15},
+    "point": {"kind":"island", "position":[-13,0,-15], "scale":9},
+    "light": {"kind":"tower", "position":[-12,1.5,-15], "scale":1.15},
+    "reef": {"kind":"island", "position":[17,0,-11], "scale":8.5},
+    "near": {"kind":"island", "position":[10,0,6], "scale":4.5},
+    "fir": {"kind":"pine", "position":[-16,1.2,-14], "scale":4.8},
+    "stone": {"kind":"rock", "position":[-5,0,5], "scale":0.74}
+  }
+}

@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - run: clang-format-18 --dry-run --Werror src/*.cpp src/*.hpp
+      - run: clang-format-18 --dry-run --Werror src/*.cpp src/*.hpp fuzz/*.cpp
   desktop:
     strategy:
       fail-fast: false
@@ -50,3 +50,28 @@ jobs:
         env:
           # Mesa's driver allocations are reported as leaks; memory errors still fail.
           ASAN_OPTIONS: detect_leaks=0
+  fuzz:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y clang xorg-dev
+      - run: >-
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DRYLVO_FUZZ=ON
+          -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          -DCMAKE_C_FLAGS="-fsanitize=address,undefined,fuzzer-no-link"
+          -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined,fuzzer-no-link -fno-sanitize-recover=undefined"
+          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+      - run: cmake --build build --parallel 4 --target fuzz_world fuzz_model
+      - name: Fuzz scenes and glTF import for 2 minutes each
+        run: |
+          mkdir -p artifacts
+          for target in world model; do
+            cp -r fuzz/corpus/$target corpus-$target
+            build/fuzz_$target -max_total_time=120 -timeout=10 -rss_limit_mb=4096 \
+              -artifact_prefix=artifacts/$target- corpus-$target
+          done
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-crashes
+          path: artifacts/
