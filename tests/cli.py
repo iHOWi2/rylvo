@@ -130,7 +130,8 @@ with tempfile.TemporaryDirectory() as tmp:
     # Exercise the optional helper offline, including paths/queries containing spaces.
     cache = Path(tmp) / 'rylvo'
     cache.mkdir()
-    (cache / 'models.json').write_text(json.dumps({'pine': {'name': 'Pine tree'}}))
+    (cache / 'polyhaven-model.json').write_text(json.dumps({'pine': {'name': 'Pine tree'}}))
+    (cache / 'khronos-models.json').write_text('[]')
     assert cli('assets', 'search', 'pine tree')['total'] == 1
     assert 'pine' in cli('assets', 'list')
 
@@ -405,7 +406,7 @@ with tempfile.TemporaryDirectory() as tmp:
         print(json.dumps({'jsonrpc': '2.0', 'method': 'notifications/initialized'}),
               file=proc.stdin, flush=True)
         tools = {t['name']: t for t in rpc('tools/list', 2)['result']['tools']}
-        assert set(tools) == set(schema['ops']) and tools['look']['annotations']['readOnlyHint']
+        assert set(tools) == set(schema['ops']) | {'asset_search', 'asset_fetch', 'asset_credits'} and tools['look']['annotations']['readOnlyHint']
         assert tools['raycast']['inputSchema'] == schema['ops']['raycast']['input']
         looked = rpc('tools/call', 3, name='look', arguments={'width': 320, 'height': 180})['result']
         assert not looked.get('isError') and 'objects' in looked['structuredContent']

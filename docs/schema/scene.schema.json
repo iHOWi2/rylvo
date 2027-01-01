@@ -100,7 +100,7 @@
           "type": "array"
         },
         "asset": {
-          "description": "glTF/GLB path relative to the scene, optionally with #node. Models only.",
+          "description": "glTF/GLB path relative to the scene, optionally with #node, or a built-in primitive with UVs: builtin:cube, builtin:plane, builtin:sphere, builtin:cylinder (1 m, standing on y = 0). Models only.",
           "minLength": 1,
           "type": "string"
         },
@@ -372,6 +372,82 @@
             "tower",
             "woodland",
             "model"
+          ]
+        },
+        "material": {
+          "description": "Models only: replaces the model's materials. A material.json path (from rylvo assets fetch) or an object; an object may name a base file and override fields.",
+          "oneOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "albedo": {
+                  "description": "Base color PNG/JPEG",
+                  "type": "string"
+                },
+                "arm": {
+                  "description": "Packed occlusion, roughness (G), metalness (B)",
+                  "type": "string"
+                },
+                "color": {
+                  "items": {
+                    "maximum": 1,
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "maxItems": 3,
+                  "minItems": 3,
+                  "type": "array"
+                },
+                "file": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "metallic": {
+                  "description": "Default 1 with a metalness map, else 0",
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "metallic_map": {
+                  "type": "string"
+                },
+                "normal": {
+                  "description": "OpenGL (+Y) tangent-space normal map",
+                  "type": "string"
+                },
+                "normal_strength": {
+                  "default": 1,
+                  "maximum": 4,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "roughness": {
+                  "default": 1,
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "roughness_map": {
+                  "type": "string"
+                },
+                "tiling": {
+                  "description": "Texture repeats along u and v",
+                  "items": {
+                    "maximum": 1000,
+                    "minimum": 0.01,
+                    "type": "number"
+                  },
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "type": "array"
+                }
+              },
+              "type": "object"
+            }
           ]
         },
         "meta": {
@@ -754,6 +830,35 @@
       "maximum": 1000000,
       "minimum": 0,
       "type": "integer"
+    },
+    "sky": {
+      "additionalProperties": false,
+      "description": "An HDRI panorama as the sky and in water reflections, instead of the built-in sky. Lighting still follows sun and daylight.",
+      "properties": {
+        "exposure": {
+          "default": 0,
+          "description": "Stops of brightness",
+          "maximum": 10,
+          "minimum": -10,
+          "type": "number"
+        },
+        "hdri": {
+          "description": "Equirectangular .hdr, PNG or JPEG (2:1, up to 4096 wide), relative to the scene",
+          "minLength": 1,
+          "type": "string"
+        },
+        "rotation": {
+          "default": 0,
+          "description": "Degrees to turn the panorama",
+          "maximum": 360,
+          "minimum": -360,
+          "type": "number"
+        }
+      },
+      "required": [
+        "hdri"
+      ],
+      "type": "object"
     },
     "sun": {
       "default": 0.18,

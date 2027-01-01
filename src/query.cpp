@@ -36,8 +36,8 @@ float enter(Vec low, Vec high, Vec origin, Vec inverse, float best) {
 }
 bool placementChanged(const Entity &a, const Entity &b) {
   return a.kind != b.kind || a.position.x != b.position.x || a.position.y != b.position.y ||
-         a.position.z != b.position.z || a.scale != b.scale || a.asset != b.asset ||
-         a.yaw != b.yaw || a.rotation.x != b.rotation.x || a.rotation.y != b.rotation.y ||
+         a.position.z != b.position.z || a.scale != b.scale || a.key != b.key || a.yaw != b.yaw ||
+         a.rotation.x != b.rotation.x || a.rotation.y != b.rotation.y ||
          a.rotation.z != b.rotation.z || a.rotation.w != b.rotation.w || a.clips != b.clips ||
          a.variant != b.variant;
 }
@@ -98,7 +98,7 @@ void Spatial::sync(const World &world) {
   for (const auto &[id, e] : world.entities) {
     auto found = bodies.find(id);
     double now = world.tick / 60.0;
-    auto model = e.kind == "model" ? world.models.at(e.asset) : nullptr;
+    auto model = e.kind == "model" ? world.models.at(e.key) : nullptr;
     if (found != bodies.end() && !reseed && !placementChanged(found->second.entity, e) &&
         found->second.model == model && (!found->second.cards || found->second.yaw == world.yaw) &&
         (e.clips.empty() || found->second.time == now))

@@ -2,6 +2,7 @@
 #include "world.hpp"
 #include "context.hpp"
 #include "model.hpp"
+#include "material.hpp"
 #include <vector>
 
 namespace rylvo {
@@ -61,6 +62,9 @@ class Renderer {
   };
   std::map<std::string, Pose> poseCache;
   bool movingModels{};
+  std::shared_ptr<const Panorama> skyImage; // HDRI currently in skyTexture (unit 11)
+  GLuint skyTexture{};
+  void syncSky(const World &world);
   int modelTriangles{}, modelDraws{}, modelInstances{};
   void syncModels(const World &world);
   int drawModels(const World &world, float aspect, float focal, float flip);

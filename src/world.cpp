@@ -1,4 +1,5 @@
 #include "world.hpp"
+#include "material.hpp"
 #include "model.hpp"
 #include <algorithm>
 #include <cstdio>
@@ -295,7 +296,7 @@ Entity entity(const Json &j, const std::string &path) {
   if (kind == "model") {
     fields(j,
            {"kind", "position", "velocity", "scale", "color", "asset", "yaw", "rotation",
-            "angular_velocity", "body", "clips", "tags", "meta"},
+            "angular_velocity", "body", "clips", "tags", "meta", "material"},
            path);
     const auto &a = need(j, "asset", path);
     if (!a.is_string() || a.get_ref<const std::string &>().empty() ||
@@ -323,6 +324,8 @@ Entity entity(const Json &j, const std::string &path) {
            vec(j, "angular_velocity", {}, -100, 100, path),
            body(j, path),
            false,
+           {},
+           {},
            {},
            {},
            {},
@@ -391,6 +394,11 @@ Entity entity(const Json &j, const std::string &path) {
       bad(join(path, "variant"), "expected an integer from 0 to 4294967295");
     e.variant = variant->get<uint32_t>();
   }
+  if (auto material = optional(j, "material")) {
+    checkMaterial(*material, join(path, "material"));
+    e.material = *material;
+  }
+  e.key = e.material.is_null() ? e.asset : e.asset + "\n" + e.material.dump();
   if (!e.body && j.contains("angular_velocity"))
     bad(join(path, "angular_velocity"), "only bodies spin; add a body");
   return e;
@@ -619,7 +627,7 @@ int integer(const Json &v, int lo, int hi, const std::string &path) {
 World World::parse(const Json &j, const fs::path &folder, const World *cache) {
   fields(j,
          {"camera", "yaw", "pitch", "roll", "sun", "daylight", "fov", "seed", "tick", "landscape",
-          "physics", "weather", "look_at", "follow", "animation", "entities"},
+          "physics", "weather", "sky", "look_at", "follow", "animation", "entities"},
          "");
   auto landscape = optional(j, "landscape");
   if (landscape && !landscape->is_boolean())
@@ -639,6 +647,8 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
           {},
           0,
           0,
+          {},
+          {},
           {},
           {}};
   if (auto weather = optional(j, "weather")) {
@@ -681,26 +691,38 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
     w.entities.emplace(name, entity(object, path));
     const auto &e = w.entities.at(name);
     const auto &kind = e.kind;
-    if (kind == "model" && !w.models.contains(e.asset)) {
+    auto loadModel = [&](const std::string &key, const std::string &field, auto make) {
+      if (w.models.contains(key))
+        return;
       std::shared_ptr<const Model> model;
-      if (cache && cache->models.contains(e.asset))
-        model = cache->models.at(e.asset);
+      if (cache && cache->models.contains(key))
+        model = cache->models.at(key);
       else
         try {
-          model = std::make_shared<Model>(confine(folder / e.asset));
+          model = make();
         } catch (const Error &error) {
-          throw Error(error.code, path + ".asset: " + error.what());
+          throw Error(error.code, path + "." + field + ": " + error.what());
         } catch (const std::exception &error) {
-          throw Error("asset_error", path + ".asset: " + error.what());
+          throw Error("asset_error", path + "." + field + ": " + error.what());
         }
       bytes += model->bytes();
       if (bytes > 256u << 20)
-        throw Error("limit", path + ".asset: scene models exceed 256 MiB");
-      w.models.emplace(e.asset, std::move(model));
+        throw Error("limit", path + "." + field + ": scene models exceed 256 MiB");
+      w.models.emplace(key, std::move(model));
+    };
+    if (kind == "model") {
+      loadModel(e.asset, "asset", [&]() -> std::shared_ptr<const Model> {
+        if (builtinAsset(e.asset))
+          return primitive(e.asset);
+        return std::make_shared<Model>(confine(folder / e.asset));
+      });
+      if (e.key != e.asset)
+        loadModel(e.key, "material",
+                  [&] { return applyMaterial(*w.models.at(e.asset), e.material, folder); });
     }
     if (kind == "model")
       for (size_t i = 0; i < e.clips.size(); ++i) {
-        const auto &model = *w.models.at(e.asset);
+        const auto &model = *w.models.at(e.key);
         if (model.clip(e.clips[i].name) >= 0)
           continue;
         std::string names;
@@ -712,6 +734,26 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
       }
     if ((kind == "island" || kind == "woodland") && ++islands > 48)
       throw Error("limit", path + ": at most 48 islands and woodlands");
+  }
+  if (auto sky = optional(j, "sky")) {
+    fields(*sky, {"hdri", "rotation", "exposure"}, "sky");
+    Json file = need(*sky, "hdri", "sky");
+    if (!file.is_string() || file.get_ref<const std::string &>().empty())
+      bad("sky.hdri", "expected a .hdr, PNG or JPEG panorama path");
+    w.skyRotation = number(*sky, "rotation", 0, -360, 360, "sky");
+    w.skyExposure = number(*sky, "exposure", 0, -10, 10, "sky");
+    w.sky = *sky;
+    if (cache && cache->panorama && cache->sky.value("hdri", Json()) == file)
+      w.panorama = cache->panorama;
+    else
+      try {
+        w.panorama = loadPanorama(folder / file.get<std::string>());
+      } catch (const Error &error) {
+        throw Error(error.code, std::string("sky.hdri: ") + error.what());
+      }
+    bytes += w.panorama->bytes();
+    if (bytes > 256u << 20)
+      throw Error("limit", "sky.hdri: scene models and sky exceed 256 MiB");
   }
   // Camera rigs and animation tracks.
   auto &anim = w.animation;
@@ -816,7 +858,12 @@ Json World::snapshot(const fs::path &output) const {
     }
     if (e.kind == "model") {
       fs::path path(e.asset);
-      if (!output.empty() && path.is_relative())
+      if (!e.material.is_null())
+        objects[id]["material"] =
+            output.empty()
+                ? e.material
+                : relocateMaterial(e.material, folder, fs::absolute(output).parent_path());
+      if (!output.empty() && path.is_relative() && !builtinAsset(e.asset))
         path = (folder / path)
                    .lexically_normal()
                    .lexically_proximate(fs::absolute(output).parent_path().lexically_normal());
@@ -829,6 +876,12 @@ Json World::snapshot(const fs::path &output) const {
                 {"entities", objects}};
   for (const auto &[key, value] : animation.source.items())
     scene[key] = value;
+  if (sky.is_object()) {
+    scene["sky"] = sky;
+    if (!output.empty())
+      scene["sky"]["hdri"] =
+          relocateMaterial(sky["hdri"], folder, fs::absolute(output).parent_path());
+  }
   if (!(weather == Weather{}))
     scene["weather"] = {{"rain", weather.rain},
                         {"snow", weather.snow},

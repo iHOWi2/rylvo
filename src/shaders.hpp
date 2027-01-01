@@ -300,10 +300,19 @@ void main(){
 constexpr auto sky = R"glsl(
 in vec2 uv;
 uniform sampler2D reflection, grain, panorama;
+uniform highp sampler2D skyMap;
+uniform bool hdri;
+uniform vec2 skyParams; // rotation in turns, exposure multiplier
 uniform float aspect, time;
 uniform vec2 rotation;
 out vec4 pixel;
 vec3 atmosphere(vec3 r){
+  if(hdri){ // Equirectangular HDRI; below the horizon it is mirrored, as water reflects it
+    vec3 d=normalize(vec3(r.x,abs(r.y),r.z));
+    vec2 coords=vec2(.5+atan(d.x,-d.z)*.159155-skyParams.x,acos(clamp(d.y,-1.,1.))*.31831);
+    vec3 c=textureLod(skyMap,coords,0.).rgb*skyParams.y;
+    return pow(1.-exp(-c),vec3(1./2.2));
+  }
   float longitude=atan(dot(r.xz,rotation),dot(r.xz,vec2(rotation.y,-rotation.x)))+atan(rotation.y,rotation.x)-atan(sun);
   float elevation=atan(abs(r.y)*inversesqrt(max(dot(r.xz,r.xz),1e-8)));
   vec2 coords=vec2(.609+longitude*.159155,1.-max(.0,elevation-.064)*1.528);
