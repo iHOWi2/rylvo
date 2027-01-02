@@ -3,7 +3,10 @@
 #include "hud.hpp"
 #include <algorithm>
 #include <cmath>
+#include <fstream>
 #include <functional>
+
+namespace fs = std::filesystem;
 
 namespace rylvo {
 namespace {
@@ -22,9 +25,23 @@ std::string text(const Json &v, const std::string &path) {
     bad(path, "expected a non-empty string");
   return v.get<std::string>();
 }
-const std::vector<std::string> verbs = {"patch", "impulse", "velocity", "color",  "tag",
-                                        "meta",  "remove",  "spawn",    "effect", "clip",
-                                        "sound", "set",     "log",      "if",     "after"};
+const std::vector<std::string> verbs = {
+    "patch", "impulse", "velocity", "color",     "tag",       "meta",       "remove",
+    "spawn", "effect",  "clip",     "sound",     "set",       "log",        "if",
+    "after", "restart", "goto",     "save_game", "load_game", "delete_save"};
+// Saved-game slots: letters, digits, _ and - ($ allowed while checking, for $n and the like).
+bool slotName(const std::string &slot, bool checking) {
+  if (slot.empty() || slot.size() > 32)
+    return false;
+  return std::all_of(slot.begin(), slot.end(), [&](char c) {
+    return std::isalnum((unsigned char)c) || c == '_' || c == '-' || (checking && c == '$');
+  });
+}
+// A scene to go to: a .json file beside the current one (levels of a game share a folder).
+bool sceneName(const std::string &name) {
+  return name.size() > 5 && name.size() <= 128 && name.ends_with(".json") &&
+         name.find_first_of("/\\:") == std::string::npos && name[0] != '.';
+}
 // The verb of an action: if and after are written with their companions (then/else, do).
 std::string verbOf(const Json &a) {
   if (a.contains("if"))
@@ -143,6 +160,39 @@ void checkAction(const Json &a, const std::string &path, const World &w, int dep
         bad(where, "expected an expression string, a number or true/false" +
                        std::string(meta ? " (null removes the key)" : ""));
     }
+  } else if (verb == "restart" || verb == "goto" || verb == "load_game") {
+    if (verb == "restart" && v == true)
+      return;
+    if (verb == "load_game" && v.is_string()) {
+      if (!slotName(v.get<std::string>(), true))
+        bad(at, "expected a slot name: 1 to 32 letters, digits, _ or -");
+      return;
+    }
+    if (!v.is_object())
+      bad(at, verb == "restart" ? "expected true or {keep}"
+              : verb == "goto"  ? "expected {scene, keep}"
+                                : "expected a slot name or {slot, keep}");
+    for (const auto &[key, value] : v.items())
+      if (key != "keep" && !(verb == "goto" && key == "scene") &&
+          !(verb == "load_game" && key == "slot"))
+        bad(at + "." + key, "unknown field");
+    if (verb == "goto" && (!v.contains("scene") || !v["scene"].is_string() ||
+                           !sceneName(v["scene"].get<std::string>())))
+      bad(at + ".scene", "expected a .json file name in the scene's folder (no folders)");
+    if (verb == "load_game" && (!v.contains("slot") || !v["slot"].is_string() ||
+                                !slotName(v["slot"].get<std::string>(), true)))
+      bad(at + ".slot", "expected a slot name: 1 to 32 letters, digits, _ or -");
+    if (v.contains("keep")) {
+      const auto &keep = v["keep"];
+      if (!keep.is_array() || keep.size() > 256)
+        bad(at + ".keep", "expected a list of variable names carried over");
+      for (const auto &name : keep)
+        if (!name.is_string() || !w.vars.contains(name.get<std::string>()))
+          bad(at + ".keep", "expected declared variables; " + name.dump() + " is not one");
+    }
+  } else if (verb == "save_game" || verb == "delete_save") {
+    if (!v.is_string() || !slotName(v.get<std::string>(), true))
+      bad(at, "expected a slot name: 1 to 32 letters, digits, _ or -");
   } else if (verb == "log") {
     if (!v.is_string() || v.get_ref<const std::string &>().empty() ||
         v.get<std::string>().size() > 1024)
@@ -449,6 +499,7 @@ void World::patchScene(const Json &patch) {
   auto parsed = World::parse(next, folder, this);
   parsed.tick = tick;
   parsed.draws = draws;
+  parsed.change = change; // A restart or goto asked for earlier in the list still happens
   auto held = controls.held;
   auto down = controls.down, pressed = controls.pressed;
   auto move = controls.move;
@@ -565,6 +616,60 @@ void World::runActions(Json actions, const std::string &entity, const std::strin
             throw Error("limit", a.key + ": meta is limited to 16 KiB");
           a.entity->meta = meta;
         }
+      } else if (verb == "restart" || verb == "goto" || verb == "load_game") {
+        if (!change.is_null())
+          throw Error("conflict", "another scene change is already on its way this tick");
+        Json c = {{"kind", verb}, {"trigger", trigger}, {"keep", Json::array()}};
+        if (v.is_object() && v.contains("keep"))
+          c["keep"] = v["keep"];
+        if (verb == "restart") {
+          if (origin.empty())
+            throw Error("unavailable", "the scene was not loaded from a file");
+          c["scene"] = origin;
+        } else if (verb == "goto") {
+          auto scene = v["scene"].get<std::string>();
+          if (!fs::is_regular_file(confine(folder / scene)))
+            throw Error("not_found", "no scene " + scene + " beside this one");
+          c["scene"] = scene;
+        } else {
+          auto slot = v.is_string() ? v.get<std::string>() : v["slot"].get<std::string>();
+          if (!slotName(slot, false))
+            throw Error("invalid_field", "bad slot name " + slot);
+          if (saves.empty())
+            throw Error("unavailable", "saved games are not available here");
+          if (!fs::is_regular_file(saves / (slot + ".json")))
+            throw Error("not_found", "no saved game " + slot);
+          c["slot"] = slot;
+        }
+        change = c;
+      } else if (verb == "save_game" || verb == "delete_save") {
+        auto slot = v.get<std::string>();
+        if (!slotName(slot, false))
+          throw Error("invalid_field", "bad slot name " + slot);
+        if (saves.empty())
+          throw Error("unavailable", "saved games are not available here");
+        auto file = saves / (slot + ".json");
+        if (verb == "delete_save") {
+          fs::remove(file);
+        } else {
+          // Written beside and renamed over, so a crash never leaves half a save. The folder
+          // is chosen by the runtime, not by the scene, so it may lie outside --root.
+          fs::create_directories(saves);
+          auto text = Json({{"format", "rylvo-save"},
+                            {"version", 1},
+                            {"scene", origin},
+                            {"state", snapshot()}})
+                          .dump();
+          auto temporary = file;
+          temporary += ".part";
+          {
+            std::ofstream out(temporary, std::ios::binary);
+            out << text;
+            if (!out.flush())
+              throw Error("io_error", "cannot write " + file.string());
+          }
+          fs::rename(temporary, file);
+        }
       } else if (verb == "log") {
         auto line = resolveText(*this, v.get<std::string>());
         if (line.size() > 1024)
@@ -673,12 +778,15 @@ Json World::fire() {
   std::stable_sort(due.begin(), due.end(),
                    [](const Timer &a, const Timer &b) { return a.at < b.at; });
   for (const auto &t : due)
-    run({{"trigger", t.trigger}, {"event", "timer"}, {"entity", t.entity}, {"tick", tick}},
-        t.actions, t.entity, t.trigger, t.n);
+    if (change.is_null()) // A new scene drops what the old one still had planned
+      run({{"trigger", t.trigger}, {"event", "timer"}, {"entity", t.entity}, {"tick", tick}},
+          t.actions, t.entity, t.trigger, t.n);
   std::vector<std::string> names;
   for (const auto &[name, t] : triggers)
     names.push_back(name);
   for (const auto &name : names) {
+    if (!change.is_null())
+      break; // The scene is about to change: its other triggers do not fire this tick
     auto found = triggers.find(name);
     if (found == triggers.end())
       continue; // Removed by an earlier action's patch
@@ -761,7 +869,55 @@ Json World::fire() {
       run({{"trigger", name}, {"event", event}, {"entity", id}, {"tick", tick}},
           substitute(actions, id, name, n), id, name, n);
   }
+  applyChange(events);
   resolveParents();
   return events;
+}
+
+void World::applyChange(Json &events) {
+  if (change.is_null())
+    return;
+  Json c = std::move(change);
+  change = nullptr;
+  auto kind = c["kind"].get<std::string>();
+  Json record = {{"trigger", c["trigger"]},
+                 {"event", "scene"},
+                 {"entity", ""},
+                 {"tick", tick},
+                 {"kind", kind}};
+  try {
+    Json next;
+    std::string scene;
+    if (kind == "load_game") {
+      auto file = saves / (c["slot"].get<std::string>() + ".json");
+      std::ifstream in(file, std::ios::binary);
+      Json doc = Json::parse(in, nullptr, false);
+      if (!doc.is_object() || doc.value("format", std::string()) != "rylvo-save" ||
+          !doc.contains("state"))
+        throw Error("invalid_field",
+                    "saved game " + c["slot"].get<std::string>() + " is not a Rylvo saved game");
+      next = doc["state"];
+      scene = doc.value("scene", origin);
+      record["slot"] = c["slot"];
+    } else {
+      scene = c["scene"].get<std::string>();
+      next = load(confine(folder / scene).string());
+    }
+    auto parsed = World::parse(next, folder, this);
+    for (const auto &name : c["keep"]) { // Kept when both scenes declare the variable
+      auto key = name.get<std::string>();
+      if (vars.contains(key) && parsed.vars.contains(key))
+        parsed.vars[key] = vars[key];
+    }
+    parsed.origin = scene;
+    parsed.draws = draws;
+    *this = std::move(parsed);
+    record["scene"] = scene;
+    record["tick"] = tick;
+    touch();
+  } catch (const std::exception &error) {
+    record["errors"] = Json::array({kind + ": " + error.what()});
+  }
+  events.push_back(record);
 }
 } // namespace rylvo

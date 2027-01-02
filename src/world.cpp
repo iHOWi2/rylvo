@@ -970,6 +970,8 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
                            "keys, or use scheme none");
   w.touch();
   w.animate(w.tick / 60.0);
+  if (cache) // Where the scene came from and where its games are saved stay with it
+    w.origin = cache->origin, w.saves = cache->saves;
   return w;
 }
 

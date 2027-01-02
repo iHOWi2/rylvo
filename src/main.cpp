@@ -1249,7 +1249,10 @@ struct Session {
         auto id = text(cmd, "id");
         next["entities"][id] = field(cmd, "entity");
       }
+      auto origin = world.origin;
+      auto saves = world.saves;
       world = World::parse(next, world.folder, op == "place" ? &world : nullptr);
+      world.origin = origin, world.saves = saves;
       if (op == "reload")
         spatial.clear();
       changed();
@@ -1495,6 +1498,7 @@ const char *usage =
     "    serve [--journal FILE] JSON lines on stdin, one reply per request\n"
     "    replay journal.jsonl   re-run a journal and compare the replies\n"
     "  --root DIR (any scene command): read and write files only inside DIR\n"
+    "  --saves DIR (serve, play...): where save_game writes saved games\n"
 #ifndef __ANDROID__
     "    play                   live viewport (WASD, arrows, Esc)\n"
 #endif
@@ -1502,6 +1506,34 @@ const char *usage =
     "Protocol: https://github.com/iHOWi2/rylvo/blob/main/docs/protocol.md\n";
 } // namespace
 } // namespace rylvo
+namespace rylvo {
+namespace {
+std::string savesPath; // --saves DIR
+// Where a game's saved games live: --saves, or for play (a person's game) the user's data
+// folder named after the game id, or for serve and the other commands a saves folder beside
+// the scene (so an agent sees and cleans what its tests write).
+std::filesystem::path savesFolder(const World &w, const std::string &scene, bool player) {
+  namespace fs = std::filesystem;
+  if (!savesPath.empty())
+    return fs::absolute(savesPath);
+  if (!player)
+    return w.folder / "saves";
+  std::string name = w.game.id.empty() ? fs::path(scene).stem().string() : w.game.id;
+  for (auto &c : name)
+    if (!std::isalnum((unsigned char)c) && c != '.' && c != '_' && c != '-')
+      c = '_';
+#ifdef _WIN32
+  const char *base = std::getenv("APPDATA");
+  return fs::path(base ? base : ".") / "Rylvo" / name / "saves";
+#else
+  const char *xdg = std::getenv("XDG_DATA_HOME"), *home = std::getenv("HOME");
+  fs::path base = xdg && *xdg ? fs::path(xdg) : home ? fs::path(home) / ".local" / "share" : ".";
+  return base / "rylvo" / name / "saves";
+#endif
+}
+} // namespace
+} // namespace rylvo
+
 int main(int argc, char **argv) try {
   using namespace rylvo;
 #ifdef __ANDROID__
@@ -1525,6 +1557,11 @@ int main(int argc, char **argv) try {
       if (i + 1 >= args.size())
         invalid("--journal needs a file");
       journalPath = args[i + 1];
+      args.erase(args.begin() + i, args.begin() + i + 2);
+    } else if (std::string(args[i]) == "--saves") {
+      if (i + 1 >= args.size())
+        invalid("--saves needs a folder");
+      savesPath = args[i + 1];
       args.erase(args.begin() + i, args.begin() + i + 2);
     } else if (std::string(args[i]) == "--root") {
       if (i + 1 >= args.size())
@@ -1632,6 +1669,7 @@ int main(int argc, char **argv) try {
       options.password = password;
     }
     auto world = World::parse(load(argv[2]), fs::absolute(argv[2]).parent_path());
+    world.origin = fs::path(argv[2]).filename().string();
     if (options.name.empty() && !world.game.active()) // No game settings: name it after the file
       options.name = fs::path(argv[2]).stem().string();
     reply({{"ok", true}, {"result", buildGame(world, argv[3], options)}});
@@ -1645,6 +1683,8 @@ int main(int argc, char **argv) try {
     invalid("missing scene path; usage: rylvo " + op + " scene.json ...");
   Session session{
       World::parse(load(argv[2]), fs::absolute(argv[2]).parent_path()), {}, {}, {}, {}, {}, {}};
+  session.world.origin = fs::path(argv[2]).filename().string(); // For restart
+  session.world.saves = savesFolder(session.world, argv[2], op == "play");
   if (op == "serve" && argc == 3) {
     serve(session);
     return 0;

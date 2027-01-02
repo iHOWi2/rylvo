@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <filesystem>
 #include <locale>
 #include <mutex>
 #include <sstream>
@@ -139,7 +140,8 @@ const Function functions[] = {
     {"clamp", 3, 3, false},  {"random", 0, 2, false}, {"distance", 2, 2, true},
     {"count", 1, 1, true},   {"exists", 1, 1, true},  {"has", 2, 2, true},
     {"pressed", 1, 1, true}, {"held", 1, 1, true},    {"str", 1, 1, false},
-    {"num", 1, 1, false},    {"len", 1, 1, false},    {"value", 1, 1, true}};
+    {"num", 1, 1, false},    {"len", 1, 1, false},    {"value", 1, 1, true},
+    {"saved", 1, 1, true}};
 
 const Function *function(const std::string &name) {
   for (const auto &f : functions)
@@ -466,6 +468,15 @@ Json call(const ExprNode &n, const World &w) {
   if (f == "len") {
     auto s = display(a[0]);
     return std::count_if(s.begin(), s.end(), [](char c) { return (c & 0xC0) != 0x80; });
+  }
+  if (f == "saved") { // Whether a saved game exists in that slot
+    auto slot = text(a[0], "saved()");
+    if (w.saves.empty() || slot.empty() || slot.size() > 32 ||
+        !std::all_of(slot.begin(), slot.end(),
+                     [](char c) { return std::isalnum((unsigned char)c) || c == '_' || c == '-'; }))
+      return false;
+    std::error_code ignore;
+    return std::filesystem::is_regular_file(w.saves / (slot + ".json"), ignore);
   }
   if (f == "value")
     return lookupPath(w, text(a[0], "value()")).value_or(nullptr);

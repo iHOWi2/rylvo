@@ -1,4 +1,4 @@
-# Game logic · Rylvo 0.21
+# Game logic · Rylvo 0.22
 
 Scores, lives, timers, win and lose conditions, doors that need three keys: game rules are written in the scene as **variables**, **expressions** and **triggers** with actions. Everything is JSON, saved with the scene, undone with `undo` and deterministic (the same scene and inputs give the same game, random numbers included).
 
@@ -35,6 +35,7 @@ Expressions are strings. They are checked when the scene loads (syntax and varia
 | Random | `random()` 0 to 1 · `random(n)` whole number 0 to n-1 · `random(a, b)` whole number a to b |
 | World | `distance(a, b)` metres between two entities · `count(tag)` entities with a tag · `exists(id)` · `has(id, tag)` |
 | Controls | `pressed(action)` pressed this tick · `held(action)` value -1 to 1 |
+| Saved games | `saved(slot)` whether a saved game exists in that slot |
 | Text | `str(x)`, `num('42')`, `len(x)` (characters) · `value('path')` looks up a name or an entity field given as text |
 
 Rules worth knowing:
@@ -42,7 +43,7 @@ Rules worth knowing:
 - `&&` and `||` stop early and give true or false. False, 0, null, empty text and empty lists are false.
 - `==` compares values (`2 == 2.0`); `<` and friends compare text alphabetically when both sides are text.
 - A field of a missing entity, or a missing meta key, is `null` (a collected coin does not break a rule); an unknown field such as `hero.wings` is an error.
-- In `distance`, `count`, `exists`, `has`, `pressed`, `held` and `value` a bare name is taken as text: `distance(hero, coin)` is `distance('hero', 'coin')`. Quote ids with spaces or dashes: `exists('coin-1')`, `value('my coin.meta.value')`.
+- In `distance`, `count`, `exists`, `has`, `pressed`, `held`, `saved` and `value` a bare name is taken as text: `distance(hero, coin)` is `distance('hero', 'coin')`. Quote ids with spaces or dashes: `exists('coin-1')`, `value('my coin.meta.value')`.
 - `random` is deterministic: it depends on the scene `seed`, the tick and how many numbers were drawn in that tick.
 - In trigger strings `$entity`, `$trigger` and `$n` are replaced first, in keys too: `$entity.meta.hp` is the firing entity's health, `'$entity'` (quoted) its id as text.
 
@@ -71,6 +72,22 @@ On top of the actions in [behaviors.md](behaviors.md):
 `if` and `after` nest up to 8 deep; each list holds up to 32 actions. A failed action is reported in the event's `errors` (`"set: division by zero"`) and the next one still runs.
 
 Events from `step`, `input` and `record` look like `{"trigger": "win", "event": "when", "entity": "hero", "tick": 90, "log": ["..."]}`; event is `enter`, `exit`, `inside`, `press`, `when`, `every`, `timer` or `error`.
+
+## Levels and saved games
+
+| Action | Does |
+|---|---|
+| `{"restart": true}` or `{"restart": {"keep": ["best"]}}` | Starts the scene again from its file. |
+| `{"goto": {"scene": "level2.json", "keep": ["score", "lives"]}}` | Goes to another scene file in the same folder (levels of a game share a folder). |
+| `{"save_game": "slot1"}` | Saves the whole game as it is now (variables, entities, timers, trigger states) in a slot. |
+| `{"load_game": "slot1"}` or `{"load_game": {"slot": "slot1", "keep": ["coins"]}}` | Continues from a saved game. |
+| `{"delete_save": "slot1"}` | Deletes a saved game. |
+
+`restart`, `goto` and `load_game` happen at the end of the tick: the rest of the action list still runs in the old scene, the old scene's other triggers and timers do not fire that tick, and at most one change happens per tick. `keep` carries variables into the new scene when it declares them too (say a score, or a best time). The event is `{"event": "scene", "kind": "goto", "scene": "level2.json", "trigger": ...}`. In `serve` a level change is part of the `step` and is undone with it.
+
+Slot names are 1 to 32 letters, digits, `_` or `-`. Saved games live where the runtime keeps them: in `rylvo play` and built desktop games, the user's data folder (`~/.local/share/rylvo/GAME/saves` or `%APPDATA%/Rylvo/GAME/saves`, GAME being `game.id` or the scene name); on Android, the app's private storage, which survives app updates; in `serve` and other commands, a `saves` folder beside the scene. `--saves DIR` chooses another folder. A saved game is a JSON file (`{"format": "rylvo-save", "version": 1, "scene": ..., "state": {...}}`), written whole or not at all.
+
+`rylvo build` and the `files` op follow `goto` actions: every level a game can reach ships with what it uses.
 
 ## HUD
 

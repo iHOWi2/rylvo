@@ -385,6 +385,138 @@
             "do"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "restart": {
+              "anyOf": [
+                {
+                  "const": true
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "keep": {
+                      "description": "Variables carried into the new scene (when it declares them too)",
+                      "items": {
+                        "type": "string"
+                      },
+                      "maxItems": 256,
+                      "type": "array"
+                    }
+                  },
+                  "type": "object"
+                }
+              ],
+              "description": "Start the scene again from its file at the end of this tick"
+            }
+          },
+          "required": [
+            "restart"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "goto": {
+              "additionalProperties": false,
+              "description": "Go to another scene file (a level) beside this one at the end of this tick",
+              "properties": {
+                "keep": {
+                  "description": "Variables carried into the new scene (when it declares them too)",
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 256,
+                  "type": "array"
+                },
+                "scene": {
+                  "description": "A .json file name in the same folder",
+                  "pattern": "^[^./\\\\:][^/\\\\:]*\\.json$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "scene"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "goto"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "save_game": {
+              "description": "Save the whole game state in this slot (in the player's saved-games folder)",
+              "pattern": "^[A-Za-z0-9_$-]{1,32}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "save_game"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "load_game": {
+              "anyOf": [
+                {
+                  "description": "Slot name",
+                  "pattern": "^[A-Za-z0-9_$-]{1,32}$",
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "keep": {
+                      "description": "Variables carried into the new scene (when it declares them too)",
+                      "items": {
+                        "type": "string"
+                      },
+                      "maxItems": 256,
+                      "type": "array"
+                    },
+                    "slot": {
+                      "description": "Slot name",
+                      "pattern": "^[A-Za-z0-9_$-]{1,32}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "slot"
+                  ],
+                  "type": "object"
+                }
+              ],
+              "description": "Continue from a saved game at the end of this tick"
+            }
+          },
+          "required": [
+            "load_game"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "delete_save": {
+              "description": "Delete a saved game",
+              "pattern": "^[A-Za-z0-9_$-]{1,32}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "delete_save"
+          ],
+          "type": "object"
         }
       ]
     },
