@@ -13,7 +13,7 @@ description: Build heads-up displays in Rylvo - themed text, health and progress
 ```
 
 - Units: HUD pixels in a 1080-tall screen; `anchor` (top_left, top, top_right, left, center, right, bottom_left, bottom, bottom_right) + `offset` [x, y down]; `safe_area` margin.
-- Types: text, bar, image, panel, crosshair, button (`action`), joystick (`action_x`/`action_y`).
+- Types: text, bar, image (PNG/JPEG/SVG), panel, crosshair, button (`action`, `label` or `icon`), joystick (`action_x`/`action_y`). SVG stays sharp at any size; `tint` recolours images and icons.
 - Templates: `{id.meta.key}`, `{time}`, `{tick}`, `{id.position.x}`, `{id.speed}`, `{x|fallback}`; `visible` can be a template.
 - Themes: clean, scifi, fantasy, cartoon, minimal. Restyle with `style` (whole HUD) or the same fields per element: text_color, accent, background, border_color, fill, outline_color, border_width, radius, shadow, outline, weight, font (body, display or a .ttf).
 - Keep scores in `meta` and change them with trigger actions (`{"meta": {"id": "hero", "set": {"score": "$n"}}}`); the HUD follows.

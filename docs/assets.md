@@ -54,7 +54,7 @@ An entity's `material` replaces all materials of its model:
  "material": {"color": [0.9, 0.6, 0.2], "roughness": 0.25, "metallic": 1}}
 ```
 
-A material is a `material.json` path or an object with: `file` (a material.json to start from), `albedo`, `normal` (OpenGL +Y tangent space), `arm` (packed occlusion/roughness/metalness) or `roughness_map` and `metallic_map`, `color` (multiplies albedo), `roughness` (default 1), `metallic` (default 1 with a metalness map, else 0), `normal_strength` (0–4) and `tiling` ([u, v] repeats). Image paths inside a material.json are relative to it; those of an inline object to the scene. Textures are PNG or JPEG up to 4096², 32 million pixels per material, and count toward the scene's 256 MiB model budget. Models without UVs get the material's colour but no texture detail. Saving the scene elsewhere rebases material paths.
+A material is a `material.json` path or an object with: `file` (a material.json to start from), `albedo`, `normal` (OpenGL +Y tangent space), `arm` (packed occlusion/roughness/metalness) or `roughness_map` and `metallic_map`, `color` (multiplies albedo), `roughness` (default 1), `metallic` (default 1 with a metalness map, else 0), `normal_strength` (0–4) and `tiling` ([u, v] repeats). Image paths inside a material.json are relative to it; those of an inline object to the scene. Textures are PNG, JPEG or SVG (rasterized at 1024 pixels) up to 4096², 32 million pixels per material, and count toward the scene's 256 MiB model budget. Models without UVs get the material's colour but no texture detail. Saving the scene elsewhere rebases material paths.
 
 ## HDRI sky
 

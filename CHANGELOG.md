@@ -2,7 +2,13 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.17.1 · unreleased
+## 0.18.0 · unreleased
+
+### Added
+- SVG wherever the engine takes pictures: HUD images, button icons (new `icon`) and material textures. HUD SVGs are rasterized at twice their drawn size, so they stay sharp up to 2160p; material SVGs at 1024 pixels. `tint` recolours HUD images and icons (for example white icon sets). Saving elsewhere rebases icon paths. SVG support comes from nanosvg (zlib license): paths, shapes, fills, strokes, gradients and opacity; no text, filters, masks or CSS.
+- tests/svg.py.
+
+## 0.17.1
 
 Fixes from an audit of 0.17.0 (all ten findings were reproduced first; tests/audit.py covers each one and fails on 0.17.0).
 

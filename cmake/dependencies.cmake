@@ -24,6 +24,10 @@ header(miniaudio.h mackron/miniaudio/0.11.22/miniaudio.h
   9019743287e443c55e5737a7297f38e5e358561701d6db2d905afb114390c410)
 header(stb_vorbis.c nothings/stb/6b5799bae8a1fe3792691ef4b72ae26434c3e799/stb_vorbis.c
   97a8febc738e6a29fafc8d8bc557c7f17ad3db7ba6544485f59395cc6008b764)
+header(nanosvg.h memononen/nanosvg/239e102ec2c691f2902e20ace2ed36ee4a35cfe6/src/nanosvg.h
+  e34fd5d084be106cea972d19ce5d27fd96d17ba89f8d06bdceee058420c8b2b0)
+header(nanosvgrast.h memononen/nanosvg/239e102ec2c691f2902e20ace2ed36ee4a35cfe6/src/nanosvgrast.h
+  79a9c5f4db19debf9f3a648a1589e96d92854f245a5cb4f3d823f263785234d8)
 header(stb_truetype.h nothings/stb/6b5799bae8a1fe3792691ef4b72ae26434c3e799/stb_truetype.h
   428cfe93520f2aed5e413a220b0db5bba5b17e2ebe5a64e4a8efa9eeeb67ec5f)
 # HUD fonts (SIL Open Font License 1.1, see licenses/fonts), embedded as byte arrays.

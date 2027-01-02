@@ -754,8 +754,8 @@ void Renderer::drawHud(const World &world, int w, int h) {
         text(item.text, x, y + (ih - font.lineHeight(e.height * .72f) * k) / 2, iw, e.height * .72f,
              s.text, "center");
     } else if (e.type == "image") {
-      texture(imageTexture(world.hud.images.at(e.file)));
-      quad(x, y, iw, ih, 0, 0, 1, 1, C{1, 1, 1, o}, C{0, 0, 0, 0}, 2, 0, 0, 1);
+      texture(imageTexture(world.hud.images.at(e.imageKey)));
+      quad(x, y, iw, ih, 0, 0, 1, 1, fade(e.tint, o), C{0, 0, 0, 0}, 2, 0, 0, 1);
     } else if (e.type == "crosshair") {
       C c = s.text;
       float t = std::max(2 * k, iw / 10);
@@ -777,7 +777,14 @@ void Renderer::drawHud(const World &world, int w, int h) {
     } else if (e.type == "button") {
       C fill = item.pressed ? s.accent : s.background;
       rect(x, y, iw, ih, fill, s.border, std::max(iw, ih), std::max(bw, 2 * k));
-      if (!item.text.empty())
+      if (!e.iconKey.empty()) { // The icon fills 62% of the button, keeping its shape
+        const auto &image = world.hud.images.at(e.iconKey);
+        float box = std::max(iw, ih) * .62f, aspect = float(image->width) / float(image->height);
+        float icw = aspect >= 1 ? box : box * aspect, ich = aspect >= 1 ? box / aspect : box;
+        texture(imageTexture(image));
+        quad(x + (iw - icw) / 2, y + (ih - ich) / 2, icw, ich, 0, 0, 1, 1, fade(e.tint, o),
+             C{0, 0, 0, 0}, 2, 0, 0, 1);
+      } else if (!item.text.empty())
         text(item.text, x, y + (ih - font.lineHeight(iw / k * .36f) * k) / 2, iw, iw / k * .36f,
              s.text, "center");
     } else if (e.type == "joystick") {

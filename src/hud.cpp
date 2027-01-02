@@ -284,7 +284,7 @@ Hud parseHud(const Json &j, const fs::path &folder, const Hud *cache) {
         "value",    "max",           "label",        "file",   "action",     "action_x",
         "action_y", "shape",         "text_color",   "accent", "background", "border_color",
         "fill",     "outline_color", "border_width", "radius", "shadow",     "outline",
-        "weight",   "font"};
+        "weight",   "font",          "icon",         "tint"};
     for (const auto &[key, value] : v.items())
       if (std::find(common.begin(), common.end(), key) == common.end())
         bad(path + "." + key, "unknown field");
@@ -334,6 +334,9 @@ Hud parseHud(const Json &j, const fs::path &folder, const Hud *cache) {
     string("action", e.action);
     string("action_x", e.actionX);
     string("action_y", e.actionY);
+    string("icon", e.icon);
+    if (auto t = v.find("tint"); t != v.end())
+      e.tint = colour(*t, path + ".tint");
     if (auto a = v.find("align"); a != v.end()) {
       if (*a != "left" && *a != "center" && *a != "right")
         bad(path + ".align", "expected left, center or right");
@@ -370,30 +373,49 @@ Hud parseHud(const Json &j, const fs::path &folder, const Hud *cache) {
     }
     if (e.type == "bar" && e.value.empty())
       bad(path + ".value", "required for a bar: a number or {id.meta.key}");
+    // Pictures: PNG and JPEG as they are; SVG rasterized at twice the drawn size (sharp up to
+    // 2160p), so one SVG used at two sizes gets two entries.
+    auto picture = [&](const std::string &file, int longSide, const std::string &where) {
+      bool vector = svgFile(folder / file);
+      std::string key = vector ? file + "#" + std::to_string(longSide) : file;
+      if (h.images.contains(key))
+        return key;
+      if (cache && cache->images.contains(key))
+        h.images[key] = cache->images.at(key);
+      else
+        try {
+          h.images[key] = std::make_shared<Pixels>(loadPicture(folder / file, longSide));
+        } catch (const Error &error) {
+          throw Error(error.code, where + ": " + error.what());
+        }
+      return key;
+    };
     if (e.type == "image") {
       if (auto f = v.find("file"); f == v.end() || !f->is_string())
-        bad(path + ".file", "required for an image: a PNG or JPEG path");
+        bad(path + ".file", "required for an image: a PNG, JPEG or SVG path");
       e.file = v["file"].get<std::string>();
-      if (cache && cache->images.contains(e.file))
-        h.images[e.file] = cache->images.at(e.file);
-      else if (!h.images.contains(e.file))
-        try {
-          h.images[e.file] = std::make_shared<Pixels>(loadPicture(folder / e.file));
-        } catch (const Error &error) {
-          throw Error(error.code, path + ".file: " + error.what());
-        }
-      const auto &img = *h.images.at(e.file);
+      auto probe = picture(e.file, 256, path + ".file"); // Its shape decides the missing side
+      const auto &img = *h.images.at(probe);
       if (e.width == 0 && e.height == 0)
         e.width = 160;
       if (e.width == 0)
         e.width = e.height * float(img.width) / float(img.height);
       if (e.height == 0)
         e.height = e.width * float(img.height) / float(img.width);
+      e.imageKey = picture(e.file, int(std::ceil(2 * std::max(e.width, e.height))), path + ".file");
+      if (e.imageKey != probe && probe.find('#') != std::string::npos)
+        h.images.erase(probe);
     }
     if (e.type == "button" && e.width == 0)
       e.width = e.height ? e.height : 120;
     if (e.type == "button" && e.height == 0)
       e.height = e.width;
+    if (!e.icon.empty()) {
+      if (e.type != "button")
+        bad(path + ".icon", "icons go on buttons; use an image element elsewhere");
+      e.iconKey =
+          picture(e.icon, int(std::ceil(2 * .62f * std::max(e.width, e.height))), path + ".icon");
+    }
     if (e.type == "joystick" && e.width == 0)
       e.width = e.height = 240;
     h.elements.push_back(std::move(e));

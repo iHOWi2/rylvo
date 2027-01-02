@@ -27,10 +27,10 @@ Sizes and offsets are **HUD pixels in a 1080-pixel-tall screen**, so a layout lo
 |---|---|
 | `text` | `text` (templates, `\n` for lines), `size` (36), `align`, `panel` (draw a background) |
 | `bar` | `value` (number or template), `max` (100), `width` × `height` (320 × 24), `label` |
-| `image` | `file` (PNG/JPEG), `width` and/or `height` (aspect kept) |
+| `image` | `file` (PNG, JPEG or SVG), `width` and/or `height` (aspect kept), `tint` |
 | `panel` | `width` × `height`: a framed background |
 | `crosshair` | `shape` dot, cross or circle; `size` (28); centred by default |
-| `button` | `action` (a control action), `label`, `width` (120, round); lights up while the action is held |
+| `button` | `action` (a control action), `label` or `icon` (PNG, JPEG or SVG), `tint`, `width` (120, round); lights up while the action is held |
 | `joystick` | `action_x` / `action_y` (move_x / move_y), `width` (240); the knob shows the deflection |
 
 **Templates** in `text`, `label`, `value` and `visible`: `{tick}`, `{time}` (m:ss), `{seconds}`, `{id.meta.key}` (nested keys with dots), `{id.position.x}`, `{id.velocity.y}`, `{id.speed}`, and `{anything|fallback}`. Trigger actions that change `meta` (scores, health, keys) update the HUD on the next frame.
@@ -46,6 +46,10 @@ Sizes and offsets are **HUD pixels in a 1080-pixel-tall screen**, so a layout lo
 | `minimal` | Text with shadows only |
 
 `hud.style` changes the theme for every element, and the same fields on an element change just that one: `text_color`, `accent` (pressed buttons, knob), `background`, `border_color`, `fill` (bar), `outline_color` (RGB or RGBA 0–1), `border_width`, `radius`, `shadow` (0–1), `outline` (text outline, 0–0.3), `weight` (text boldness, −0.2…0.2) and `font`: `body` (Rubik), `display` (Russo One) or your own .ttf/.otf file. Both built-in fonts cover Latin and Cyrillic; text is drawn from signed distance fields, so it stays sharp at any size.
+
+## SVG
+
+Images and button icons can be SVG files. They are drawn from the vector data at twice their size on a 1080-pixel screen, so they stay sharp up to 2160p (4K), and `"tint": [r, g, b]` recolours them: keep icon sets white and tint them per theme. Supported: paths, basic shapes, fills, strokes, linear and radial gradients, opacity. Not supported: text inside the SVG (use a text element), filters, masks, CSS stylesheets, animation.
 
 ## Touch and reading
 

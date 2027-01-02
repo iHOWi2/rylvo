@@ -17,8 +17,10 @@ void checkMaterial(const Json &material, const std::string &path);
 // are relative to folder; those of a material.json to the file's own folder.
 std::shared_ptr<const Model> applyMaterial(const Model &base, const Json &material,
                                            const std::filesystem::path &folder);
-// A PNG or JPEG file (up to 4096 x 4096), e.g. for HUD images.
-Pixels loadPicture(const std::filesystem::path &file);
+// A PNG, JPEG or SVG file (up to 4096 x 4096). SVGs are rasterized with their longer side at
+// longSide pixels (vector art is drawn at the size it is needed).
+Pixels loadPicture(const std::filesystem::path &file, int longSide = 1024);
+bool svgFile(const std::filesystem::path &file);
 // Image files a material reads, for snapshots that move the scene.
 Json relocateMaterial(const Json &material, const std::filesystem::path &from,
                       const std::filesystem::path &to);
