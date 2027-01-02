@@ -626,4 +626,27 @@ std::optional<HudTouch> touchHud(const World &world, int width, int height, floa
   }
   return std::nullopt;
 }
+
+Json hudReport(const World &world, int width, int height) {
+  auto list = Json::array();
+  for (const auto &item : layoutHud(world, width, height)) {
+    Json e = {
+        {"name", item.name},
+        {"type", item.type},
+        {"rect", {std::round(item.x), std::round(item.y), std::round(item.w), std::round(item.h)}}};
+    if (!item.text.empty())
+      e["text"] = item.text;
+    if (item.type == "bar")
+      e.update({{"value", item.value},
+                {"max", item.max},
+                {"fraction", std::clamp(item.value / item.max, 0.0, 1.0)}});
+    if (item.type == "button")
+      e.update({{"action", item.element->action}, {"pressed", item.pressed}});
+    if (item.type == "joystick")
+      e.update({{"actions", {item.element->actionX, item.element->actionY}},
+                {"deflection", {item.knobX, -item.knobY}}});
+    list.push_back(e);
+  }
+  return {{"width", width}, {"height", height}, {"theme", world.hud.theme}, {"elements", list}};
+}
 } // namespace rylvo

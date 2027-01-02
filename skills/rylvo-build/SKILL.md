@@ -6,6 +6,7 @@ description: Package a Rylvo scene as a game for Windows, Linux or Android (APK)
 # Building a game
 
 1. Add settings: `{"op": "patch", "data": {"game": {"title": "Sky Raft", "id": "com.example.skyraft", "version": "1.0.0", "window": [1280, 720], "icon": "ui/icon.svg"}}}`.
+- `--dev` builds open the developer channel (skill rylvo-dev) for debugging on the device; release builds leave it out.
 2. Check what ships: `{"op": "files"}` lists every file with what uses it, and `missing` ones. Keep all files inside the scene folder.
 3. Save the scene, then build: `rylvo build scene.json dist/SkyRaft --zip`.
 4. Test: run `dist/SkyRaft/Sky-Raft` (no arguments). F11 fullscreen, Esc quit.

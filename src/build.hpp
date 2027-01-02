@@ -9,6 +9,7 @@ struct BuildOptions {
   std::string name;               // File name of the game; default: from game.title
   bool zip = false, force = false;
   bool unsign = false;            // Android: leave the APK unsigned
+  bool dev = false;               // Open the developer channel in the game (not for release)
   std::filesystem::path keystore; // Android: signing keystore (default: a debug key)
   std::string password, alias;
 };

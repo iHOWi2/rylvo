@@ -2,7 +2,17 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.22.0 · unreleased
+## 0.23.0 · unreleased
+
+### Added
+- Developer channel of a running game: `rylvo play --dev [PORT]` (127.0.0.1), games built with `--dev` (desktop), and APKs built with `--dev` (the abstract local socket `@rylvo-dev`, reached with adb; no permission needed). JSON lines like `serve`: `status`, `inspect`, `eval`, `hud` (this screen's layout), `events` (trigger events with logs and errors, numbered), `pause`/`resume`, `step`, `input`, `patch`, `restart`.
+- `rylvo device`: connects to it (running `adb forward` for phones) and relays JSON lines, or sends one request.
+- docs/dev.md, skill rylvo-dev, tests/dev.py; the Android emulator test talks to the game through the channel.
+
+### Fixed
+- A scene file called `game.json` without game settings could not be built: the executable took the name of the `game/` data folder. Such executables are now named `game-play` (likewise for `licenses` and `README.txt`). Found while writing tests/dev.py, reproduced first.
+
+## 0.22.0
 
 ### Added
 - Levels: `restart` (the scene again from its file) and `goto` (another scene file in the same folder), both with `keep` to carry variables over. They happen at the end of the tick, one per tick, reported as `scene` events and undone with the step.

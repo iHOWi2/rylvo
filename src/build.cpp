@@ -1,4 +1,5 @@
 #include "build.hpp"
+#include <algorithm>
 #include "zip.hpp"
 #include <fstream>
 #ifdef _WIN32
@@ -90,6 +91,13 @@ Json buildGame(const World &world, const fs::path &out, const BuildOptions &o) {
     }
   } cleanup{stage};
   fs::create_directories(stage / "game");
+  // The executable sits beside game/, licenses/ and README.txt: a game called "game" (say a
+  // scene file game.json without game settings) must not take one of those names.
+  std::string lower = name + (windows ? ".exe" : "");
+  std::transform(lower.begin(), lower.end(), lower.begin(),
+                 [](unsigned char c) { return char(std::tolower(c)); });
+  if (lower == "game" || lower == "licenses" || lower == "readme.txt")
+    name += "-play";
   auto executable = stage / (name + (windows ? ".exe" : ""));
   fs::copy_file(runtime, executable);
 #ifndef _WIN32
@@ -98,6 +106,8 @@ Json buildGame(const World &world, const fs::path &out, const BuildOptions &o) {
                   fs::perm_options::add);
 #endif
   put(stage / "game" / "scene.json", world.snapshot().dump(2) + "\n");
+  if (o.dev)
+    put(stage / "game" / "dev.txt", "The developer channel is open (built with --dev).\n");
   for (const auto &f : files["files"]) {
     auto file = f["file"].get<std::string>();
     fs::create_directories((stage / "game" / file).parent_path());

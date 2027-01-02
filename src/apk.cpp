@@ -385,6 +385,10 @@ Json buildApk(const World &world, const fs::path &out, const BuildOptions &o, co
       put(file, bytesOf(world.folder / file));
     }
     zip.add("assets/game/files.txt", std::vector<uint8_t>(list.begin(), list.end()));
+    if (o.dev) { // Opens the developer channel; never publish such a build
+      std::string note = "The developer channel is open (built with --dev).\n";
+      zip.add("assets/game/dev.txt", std::vector<uint8_t>(note.begin(), note.end()));
+    }
     char text[16];
     std::snprintf(text, sizeof(text), "%08x", stamp);
     zip.add("assets/game/build.txt", std::vector<uint8_t>(text, text + 8));

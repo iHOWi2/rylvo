@@ -124,6 +124,16 @@ with tempfile.TemporaryDirectory() as tmp:
     assert 'outside the scene folder' in escaped['error'], escaped
     assert not (tmp / 'dist/Broken').exists() and not (tmp / 'dist/Escape').exists()
 
+    # A scene file called game.json (no game settings) names the executable game-play, not game,
+    # which is the data folder beside it (found while writing tests/dev.py).
+    (game / 'game.json').write_text(json.dumps({'camera': [0, 3, 12], 'entities': {}}))
+    named = run('build', str(game / 'game.json'), str(tmp / 'dist/Named'))
+    assert Path(named['executable']).name in ('game-play', 'game.exe'), named  # game.exe cannot clash
+    assert (tmp / 'dist/Named/game/scene.json').is_file()
+    for clash in ('licenses', 'README.txt'):
+        other = run('build', str(game / 'game.json'), str(tmp / ('dist/' + clash)), '--name', clash)
+        assert Path(other['executable']).name.startswith(Path(clash).stem), other
+
     # Game settings are validated.
     for bad, text in (({'id': 'MyGame'}, 'game.id'), ({'version': 'one'}, 'game.version'),
                       ({'window': [100, 100]}, 'game.window'), ({'orientation': 'sideways'}, 'game.orientation'),
