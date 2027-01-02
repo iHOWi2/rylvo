@@ -44,6 +44,18 @@ struct Quat {
     return v + t * w + cross(u, t);
   }
 };
+// The world's limits: positions derived from keys or parents are clipped to them.
+inline Vec inWorld(Vec p) {
+  return {p.x < -10000.f  ? -10000.f
+          : p.x > 10000.f ? 10000.f
+                          : p.x,
+          p.y < -10000.f  ? -10000.f
+          : p.y > 10000.f ? 10000.f
+                          : p.y,
+          p.z < -10000.f  ? -10000.f
+          : p.z > 10000.f ? 10000.f
+                          : p.z};
+}
 inline void to_json(Json &j, Quat q) { j = {q.x, q.y, q.z, q.w}; }
 // The model heading used before rotations existed: x' = cos(yaw) x - sin(yaw) z.
 inline Quat yawQuat(float degrees) {

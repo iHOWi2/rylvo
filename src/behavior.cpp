@@ -83,13 +83,25 @@ void checkAction(const Json &a, const std::string &path) {
 // $entity, $trigger and $n (times fired) in every string of an action.
 Json substitute(const Json &value, const std::string &entity, const std::string &trigger, int n) {
   if (value.is_string()) {
-    auto s = value.get<std::string>();
-    for (auto [key, with] : {std::pair<std::string, std::string>{"$entity", entity},
-                             {"$trigger", trigger},
-                             {"$n", std::to_string(n)}})
-      for (size_t at; (at = s.find(key)) != std::string::npos;)
-        s.replace(at, key.size(), with);
-    return s;
+    // One pass from left to right; inserted names are never searched again (an id may itself
+    // contain "$entity").
+    const auto &s = value.get<std::string>();
+    std::string out;
+    for (size_t i = 0; i < s.size();) {
+      bool replaced = false;
+      for (auto [key, with] : {std::pair<std::string, std::string>{"$entity", entity},
+                               {"$trigger", trigger},
+                               {"$n", std::to_string(n)}})
+        if (s.compare(i, key.size(), key) == 0) {
+          out += with;
+          i += key.size();
+          replaced = true;
+          break;
+        }
+      if (!replaced)
+        out += s[i++];
+    }
+    return out;
   }
   if (value.is_array() || value.is_object()) {
     Json out = value;
@@ -244,11 +256,8 @@ void World::resolveParents() {
         continue;
       }
       auto q = p.orientation();
-      e.position = p.position + q.rotate(e.local);
       // An offset may carry a child past the edge; like splines it is clipped to the world.
-      e.position = {std::clamp(e.position.x, -10000.f, 10000.f),
-                    std::clamp(e.position.y, -10000.f, 10000.f),
-                    std::clamp(e.position.z, -10000.f, 10000.f)};
+      e.position = inWorld(p.position + q.rotate(e.local));
       e.rotation = q * e.localRotation;
       done.insert(id);
     }

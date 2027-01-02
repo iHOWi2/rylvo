@@ -616,8 +616,7 @@ void World::pose(const std::string &id, double t, Vec &position, Quat &rotation)
   position = samplePosition(keys, t).value_or(e.position);
   // A spline may swing past its keys; it is clipped to the world's limits here, so every
   // consumer (kinematic stepping, the physics engine, presentation) sees the same pose.
-  position = {std::clamp(position.x, -10000.f, 10000.f), std::clamp(position.y, -10000.f, 10000.f),
-              std::clamp(position.z, -10000.f, 10000.f)};
+  position = inWorld(position);
   rotation =
       sample<Quat>(keys, &Key::rotation, t, [](Quat a, Quat b, float u, const Key *, const Key *) {
         return slerp(a, b, u);

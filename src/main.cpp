@@ -1051,10 +1051,14 @@ struct Session {
         for (auto &[key, element] : next["hud"]["elements"].items())
           for (auto field : {"text", "label", "value", "visible"})
             if (element.contains(field) && element[field].is_string()) {
-              auto text = element[field].get<std::string>();
-              for (size_t at; (at = text.find("{" + id + ".")) != std::string::npos;)
-                text.replace(at + 1, id.size(), to);
-              element[field] = text;
+              // One pass: never search the text just inserted (the new id may contain the old).
+              auto text = element[field].get<std::string>(), needle = "{" + id + ".";
+              std::string out;
+              size_t from = 0;
+              for (size_t at; (at = text.find(needle, from)) != std::string::npos;
+                   from = at + needle.size())
+                out += text.substr(from, at - from) + "{" + to + ".";
+              element[field] = out + text.substr(from);
             }
       if (next.contains("look_at") && next["look_at"] == id)
         next["look_at"] = to;
