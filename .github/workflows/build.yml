@@ -37,6 +37,7 @@ jobs:
           xvfb-run -a python tests/behaviors.py build/rylvo --gpu
           xvfb-run -a python tests/logic.py build/rylvo
           xvfb-run -a python tests/levels.py build/rylvo
+          xvfb-run -a python tests/prefabs.py build/rylvo
           xvfb-run -a python tests/dev.py build/rylvo
           xvfb-run -a python tests/audio.py build/rylvo --gpu
           xvfb-run -a python tests/controls.py build/rylvo --gpu
@@ -53,6 +54,7 @@ jobs:
           python tests/behaviors.py build/Release/rylvo.exe
           python tests/logic.py build/Release/rylvo.exe
           python tests/levels.py build/Release/rylvo.exe
+          python tests/prefabs.py build/Release/rylvo.exe
           python tests/audio.py build/Release/rylvo.exe
           python tests/controls.py build/Release/rylvo.exe
           python tests/hud.py build/Release/rylvo.exe
@@ -80,6 +82,7 @@ jobs:
           python3 tests/behaviors.py build/rylvo
           python3 tests/logic.py build/rylvo
           python3 tests/levels.py build/rylvo
+          python3 tests/prefabs.py build/rylvo
           python3 tests/audio.py build/rylvo
           python3 tests/controls.py build/rylvo
           python3 tests/hud.py build/rylvo

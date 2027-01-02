@@ -2,7 +2,19 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.23.0 · unreleased
+## 0.24.0 · unreleased
+
+### Added
+- Prefabs: entities made from templates with `"prefab"` and their own fields on top. Ready-made ones (`builtin:crate`, `buoy`, `coin`, `rock_pile`, `campfire`, `fountain`, `lookout`), the scene's own in `prefabs` (inline, built on another prefab, or a `.json` file shared by levels with paths relative to it), and in spawn actions.
+- Parts: entities attached to their owner, named `OWNER.PART`, changed, added or dropped (`null`) per instance. They work in expressions, HUD text, triggers and `inspect`; `remove` drops a part; `rename` and `duplicate` of the owner carry parts and references to them.
+- Saved scenes keep an instance's prefab and only what differs (parts too), so editing a prefab updates its instances; run-time changes to parts survive saving and undo.
+- `prefabs` op; `files` and `rylvo build` ship prefab files and what prefabs use; saving elsewhere moves prefab paths along.
+- docs/prefabs.md, skill rylvo-prefabs, tests/prefabs.py (in CI), a fuzz seed with prefabs.
+
+### Changed
+- Dotted names in expressions and HUD text pick the longest existing id, so `torch.flame.position.y` reads the part.
+
+## 0.23.0
 
 ### Added
 - Developer channel of a running game: `rylvo play --dev [PORT]` (127.0.0.1), games built with `--dev` (desktop), and APKs built with `--dev` (the abstract local socket `@rylvo-dev`, reached with adb; no permission needed). JSON lines like `serve`: `status`, `inspect`, `eval`, `hud` (this screen's layout), `events` (trigger events with logs and errors, numbered), `pause`/`resume`, `step`, `input`, `patch`, `restart`.

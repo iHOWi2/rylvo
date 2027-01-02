@@ -678,7 +678,9 @@ std::optional<Json> lookupPath(const World &w, const std::string &path) {
     return Json(w.tick);
   if (path == "time")
     return numberValue(w.tick / 60.0);
-  for (auto dot = path.find('.'); dot != std::string::npos; dot = path.find('.', dot + 1)) {
+  // The longest id that exists: parts are OWNER.PART (torch.flame.position.y).
+  for (auto dot = path.rfind('.'); dot != std::string::npos && dot > 0;
+       dot = path.rfind('.', dot - 1)) {
     auto it = w.entities.find(path.substr(0, dot));
     if (it != w.entities.end())
       return field(it->first, it->second, path.substr(dot + 1));

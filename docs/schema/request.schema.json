@@ -641,6 +641,19 @@
         },
         "entity": {
           "additionalProperties": false,
+          "anyOf": [
+            {
+              "required": [
+                "kind",
+                "position"
+              ]
+            },
+            {
+              "required": [
+                "prefab"
+              ]
+            }
+          ],
           "dependentRequired": {
             "angular_velocity": [
               "body"
@@ -1087,6 +1100,20 @@
               "minLength": 1,
               "type": "string"
             },
+            "parts": {
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "object"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "description": "Entities attached to this one, named OWNER.PART (torch.flame): the prefab's parts with changes, new parts, or null to drop one. Positions are relative to the owner.",
+              "type": "object"
+            },
             "position": {
               "description": "Base point of the entity in world units (about metres).",
               "items": {
@@ -1097,6 +1124,11 @@
               "maxItems": 3,
               "minItems": 3,
               "type": "array"
+            },
+            "prefab": {
+              "description": "Made from this prefab (a scene prefab or builtin:NAME; the prefabs op lists them): the entity's own fields override the prefab's. Saved scenes keep the prefab and only what differs, so changing the prefab changes every instance.",
+              "minLength": 1,
+              "type": "string"
             },
             "rotation": {
               "default": [
@@ -1458,10 +1490,6 @@
               "type": "number"
             }
           },
-          "required": [
-            "kind",
-            "position"
-          ],
           "then": {
             "required": [
               "asset"
@@ -1483,6 +1511,23 @@
       "type": "object",
       "title": "place",
       "description": "Add or replace one entity."
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "const": "prefabs"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        }
+      },
+      "type": "object",
+      "title": "prefabs",
+      "description": "The ready-made prefabs (builtin:NAME) with their full definitions, and the scene's own prefabs as loaded. Use one with {\"prefab\": NAME, \"position\": ...}, override any field, or copy one into the scene's prefabs to make your own.",
+      "required": [
+        "op"
+      ]
     },
     {
       "additionalProperties": false,

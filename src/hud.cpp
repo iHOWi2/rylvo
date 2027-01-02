@@ -455,10 +455,14 @@ std::optional<std::string> lookup(const World &w, const std::string &path) {
   }
   if (path == "seconds")
     return format(w.tick / 60.0);
-  auto dot = path.find('.');
-  if (dot == std::string::npos)
-    return std::nullopt;
-  auto it = w.entities.find(path.substr(0, dot));
+  // The longest id that exists: parts are OWNER.PART ({torch.flame.position.y}).
+  auto it = w.entities.end();
+  auto dot = std::string::npos;
+  for (auto d = path.rfind('.'); d != std::string::npos && d > 0; d = path.rfind('.', d - 1))
+    if (auto found = w.entities.find(path.substr(0, d)); found != w.entities.end()) {
+      it = found, dot = d;
+      break;
+    }
   if (it == w.entities.end())
     return std::nullopt;
   const auto &e = it->second;
