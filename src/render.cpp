@@ -774,9 +774,13 @@ void Renderer::drawHud(const World &world, int w, int h) {
         quad(x + iw / 2 - t / 2, y + ih - arm, t, arm, 0, 0, 1, 1, fade(c, o), C{0, 0, 0, 0}, 0,
              t / 2, 0, 1);
       }
+    } else if (e.type == "row" || e.type == "column" || e.type == "grid") {
+      if (e.panel) // A container draws only its frame; what it holds draws itself
+        rect(x, y, iw, ih, s.background, s.border, r, bw);
     } else if (e.type == "button") {
       C fill = item.pressed ? s.accent : s.background;
-      rect(x, y, iw, ih, fill, s.border, std::max(iw, ih), std::max(bw, 2 * k));
+      bool round = std::abs(iw - ih) < 1; // Round buttons; wider ones take the theme's corners
+      rect(x, y, iw, ih, fill, s.border, round ? iw : r, std::max(bw, 2 * k));
       if (!e.iconKey.empty()) { // The icon fills 62% of the button, keeping its shape
         const auto &image = world.hud.images.at(e.iconKey);
         float box = std::max(iw, ih) * .62f, aspect = float(image->width) / float(image->height);
@@ -784,9 +788,10 @@ void Renderer::drawHud(const World &world, int w, int h) {
         texture(imageTexture(image));
         quad(x + (iw - icw) / 2, y + (ih - ich) / 2, icw, ich, 0, 0, 1, 1, fade(e.tint, o),
              C{0, 0, 0, 0}, 2, 0, 0, 1);
-      } else if (!item.text.empty())
-        text(item.text, x, y + (ih - font.lineHeight(iw / k * .36f) * k) / 2, iw, iw / k * .36f,
-             s.text, "center");
+      } else if (!item.text.empty()) { // Sized by the shorter side, so wide buttons read well
+        float size = std::min(iw, ih) / k * .36f;
+        text(item.text, x, y + (ih - font.lineHeight(size) * k) / 2, iw, size, s.text, "center");
+      }
     } else if (e.type == "joystick") {
       rect(x, y, iw, ih,
            C{s.background[0], s.background[1], s.background[2], s.background[3] * .7f}, s.border,

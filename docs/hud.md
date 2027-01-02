@@ -1,4 +1,4 @@
-# HUD · Rylvo 0.17
+# HUD · Rylvo 0.25
 
 `hud` draws a heads-up display over every rendered and recorded frame and in the viewer: text, bars, images, panels, crosshairs, and on-screen buttons and joysticks. Pick a ready **theme**, restyle any part, or build your own look from scratch. The HUD is drawn after colour grading, so a noir grade never greys out your health bar.
 
@@ -30,10 +30,34 @@ Sizes and offsets are **HUD pixels in a 1080-pixel-tall screen**, so a layout lo
 | `image` | `file` (PNG, JPEG or SVG), `width` and/or `height` (aspect kept), `tint` |
 | `panel` | `width` × `height`: a framed background |
 | `crosshair` | `shape` dot, cross or circle; `size` (28); centred by default |
-| `button` | `action` (a control action), `label` or `icon` (PNG, JPEG or SVG), `tint`, `width` (120, round); lights up while the action is held |
+| `button` | `action` (a control action), `label` or `icon` (PNG, JPEG or SVG), `tint`, `width` (120, round); a `height` different from the width makes a menu button with the theme's corners. Lights up while the action is held |
 | `joystick` | `action_x` / `action_y` (move_x / move_y), `width` (240); the knob shows the deflection (one given side sizes the other) |
 
 **Templates** in `text`, `label`, `value` and `visible`: `{tick}`, `{time}` (m:ss), `{seconds}`, `{id.meta.key}` (nested keys with dots), `{id.position.x}`, `{id.velocity.y}`, `{id.speed}`, scene variables (`{coins}`) and expressions (`{coins * 10}`, `{won ? 'Victory' : ''}`, see [logic.md](logic.md)), and `{anything|fallback}`. Trigger actions that change `meta` (scores, health, keys) update the HUD on the next frame.
+
+## Containers
+
+`row`, `column` and `grid` lay out other elements: any element with `"in": "menu"` sits in the container `menu`, in `order` (then by name), and takes no `anchor` (`offset` still nudges it). Containers nest (8 deep) and are placed like any element.
+
+| Field | Containers |
+|---|---|
+| `gap` | Space between elements (12) |
+| `padding` | Space inside the edge (0; 16 with `panel`) |
+| `align` | Across the container: `start`, `center`, `end`, or `stretch` to its full width (column) or height (row); `left`/`top` and `right`/`bottom` also work |
+| `columns` | `grid` only: elements per row (2); cells are as large as the largest element |
+| `panel` | Draw the theme's framed background behind it |
+| `width`, `height` | The least size; by default a container fits what it holds |
+
+Hidden elements take no room, and hiding a container (`"visible": "{paused}"`) hides everything in it, which makes menus and screens:
+
+```json
+"menu":   {"type": "column", "anchor": "center", "panel": true, "gap": 20, "align": "stretch", "visible": "{paused}"},
+"title":  {"type": "text", "text": "Пауза", "size": 64, "align": "center", "in": "menu", "order": 0},
+"resume": {"type": "button", "action": "resume", "label": "Продолжить", "width": 360, "height": 90, "in": "menu", "order": 1},
+"quit":   {"type": "button", "action": "quit", "label": "Выход", "width": 360, "height": 90, "in": "menu", "order": 2}
+```
+
+with a trigger such as `{"when": "pressed(resume)", "actions": [{"set": {"paused": false}}]}`. Buttons and joysticks work in any scene: without `controls` the scene acts as if it had `{"scheme": "none"}` (not saved), and their actions need no binding.
 
 ## Themes and style
 
@@ -53,6 +77,6 @@ Images and button icons can be SVG files. They are drawn from the vector data at
 
 ## Touch and reading
 
-In `rylvo play`, on-screen buttons and joysticks respond to the mouse like touches (the mouse is then not captured for looking). The `hud` op returns the layout for a frame size — each element's pixel rectangle, resolved text, bar fraction, button state and joystick deflection — so an agent can read the HUD as a player sees it. `render` and `record` take `"hud": false` for clean shots. Saving the scene to another folder rebases image and font paths, and `rename` updates `{id.…}` templates.
+In `rylvo play`, on-screen buttons and joysticks respond to the mouse like touches (the mouse is then not captured for looking). Round buttons take touches within their circle, wider ones within their rectangle. The `tap` op touches the HUD at a point of a frame (`{"op": "tap", "x": 960, "y": 540, "width": 1920, "height": 1080}`): whatever is there is held for `frames` ticks, so menus can be tested; the developer channel has `tap` too, on the device's own screen. The `hud` op returns the layout for a frame size — each element's pixel rectangle, resolved text, bar fraction, button state and joystick deflection — so an agent can read the HUD as a player sees it. `render` and `record` take `"hud": false` for clean shots. Saving the scene to another folder rebases image and font paths, and `rename` updates `{id.…}` templates.
 
 The built-in fonts are licensed under the SIL Open Font License 1.1 (`licenses/fonts`).

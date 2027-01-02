@@ -1,4 +1,5 @@
 #include "hud.hpp"
+#include <functional>
 #include "expr.hpp"
 #include "material.hpp"
 #include <algorithm>
@@ -147,8 +148,11 @@ namespace {
 const std::vector<std::string> anchors = {"top_left",    "top",    "top_right",
                                           "left",        "center", "right",
                                           "bottom_left", "bottom", "bottom_right"};
-const std::vector<std::string> types = {"text",   "bar",      "image",    "panel",
-                                        "button", "joystick", "crosshair"};
+const std::vector<std::string> types = {"text",     "bar",       "image", "panel",  "button",
+                                        "joystick", "crosshair", "row",   "column", "grid"};
+bool container(const std::string &type) {
+  return type == "row" || type == "column" || type == "grid";
+}
 HudStyle theme(const std::string &name) {
   HudStyle s;
   if (name == "scifi") {
@@ -277,7 +281,9 @@ Hud parseHud(const Json &j, const fs::path &folder, const Hud *cache) {
     auto type = v.find("type");
     if (type == v.end() || !type->is_string() ||
         std::find(types.begin(), types.end(), type->get<std::string>()) == types.end())
-      bad(path + ".type", "expected text, bar, image, panel, button, joystick or crosshair");
+      bad(path + ".type",
+          "expected text, bar, image, panel, button, joystick, crosshair, or a container: row, "
+          "column, grid");
     e.type = type->get<std::string>();
     static const std::vector<std::string> common = {
         "type",     "anchor",        "offset",       "layer",  "visible",    "opacity",
@@ -285,7 +291,8 @@ Hud parseHud(const Json &j, const fs::path &folder, const Hud *cache) {
         "value",    "max",           "label",        "file",   "action",     "action_x",
         "action_y", "shape",         "text_color",   "accent", "background", "border_color",
         "fill",     "outline_color", "border_width", "radius", "shadow",     "outline",
-        "weight",   "font",          "icon",         "tint"};
+        "weight",   "font",          "icon",         "tint",   "in",         "order",
+        "gap",      "padding",       "columns"};
     for (const auto &[key, value] : v.items())
       if (std::find(common.begin(), common.end(), key) == common.end())
         bad(path + "." + key, "unknown field");
@@ -300,6 +307,7 @@ Hud parseHud(const Json &j, const fs::path &folder, const Hud *cache) {
             "expected top_left, top, top_right, left, center, right, bottom_left, "
             "bottom or bottom_right");
       e.anchor = int(it - anchors.begin());
+      e.anchored = true;
     } else
       e.anchor = e.type == "crosshair" ? 4 : e.type == "joystick" ? 6 : e.type == "button" ? 8 : 0;
     if (auto o = v.find("offset"); o != v.end()) {
@@ -339,15 +347,38 @@ Hud parseHud(const Json &j, const fs::path &folder, const Hud *cache) {
     if (auto t = v.find("tint"); t != v.end())
       e.tint = colour(*t, path + ".tint");
     if (auto a = v.find("align"); a != v.end()) {
-      if (*a != "left" && *a != "center" && *a != "right")
-        bad(path + ".align", "expected left, center or right");
-      e.align = a->get<std::string>();
-    }
+      if (container(e.type)) { // Across the container: start, center, end (or stretch)
+        static const std::map<std::string, std::string> ways = {
+            {"start", "start"}, {"left", "start"}, {"top", "start"},  {"center", "center"},
+            {"end", "end"},     {"right", "end"},  {"bottom", "end"}, {"stretch", "stretch"}};
+        auto it = a->is_string() ? ways.find(a->get<std::string>()) : ways.end();
+        if (it == ways.end())
+          bad(path + ".align", "expected start, center, end or stretch (left/top, right/bottom)");
+        e.align = it->second;
+      } else {
+        if (*a != "left" && *a != "center" && *a != "right")
+          bad(path + ".align", "expected left, center or right");
+        e.align = a->get<std::string>();
+      }
+    } else if (container(e.type))
+      e.align = "start";
+    string("in", e.in);
+    e.order = number(v, "order", 0, -1e6f, 1e6f, path);
+    e.gap = number(v, "gap", 12, 0, 2000, path);
+    e.padding = number(v, "padding", container(e.type) && e.panel ? 16 : 0, 0, 2000, path);
+    e.columns = int(number(v, "columns", 2, 1, 32, path));
+    for (auto key : {"gap", "padding", "columns"})
+      if (v.contains(key) && !container(e.type))
+        bad(path + "." + key, "only containers (row, column, grid) take " + std::string(key));
+    if (v.contains("columns") && e.type != "grid")
+      bad(path + ".columns", "only a grid has columns");
     if (auto p = v.find("panel"); p != v.end()) {
       if (!p->is_boolean())
         bad(path + ".panel", "expected true or false");
       e.panel = p->get<bool>();
     }
+    if (container(e.type) && v.contains("padding") == false && e.panel)
+      e.padding = 16; // A framed container keeps its contents off the frame
     if (auto val = v.find("value"); val != v.end()) {
       if (val->is_number())
         e.value = std::to_string(val->get<double>());
@@ -423,6 +454,25 @@ Hud parseHud(const Json &j, const fs::path &folder, const Hud *cache) {
           picture(e.icon, int(std::ceil(2 * .62f * std::max(e.width, e.height))), path + ".icon");
     }
     h.elements.push_back(std::move(e));
+  }
+  // Containers: every "in" names a container, without circles, at most 8 deep; elements in a
+  // container are placed by it, so they take no anchor.
+  std::map<std::string, const HudElement *> byName;
+  for (const auto &e : h.elements)
+    byName[e.name] = &e;
+  for (const auto &e : h.elements) {
+    if (e.in.empty())
+      continue;
+    auto path = "hud.elements." + e.name;
+    auto it = byName.find(e.in);
+    if (it == byName.end() || !container(it->second->type))
+      bad(path + ".in", "expected the name of a row, column or grid element");
+    if (e.anchored)
+      bad(path + ".anchor", "elements in a container are placed by it; use offset to nudge");
+    int depth = 0;
+    for (auto at = it->second; at; at = at->in.empty() ? nullptr : byName.at(at->in))
+      if (++depth > 8 || at == &e)
+        bad(path + ".in", "containers nest at most 8 deep and not in a circle");
   }
   std::stable_sort(h.elements.begin(), h.elements.end(),
                    [](const HudElement &a, const HudElement &b) { return a.layer < b.layer; });
@@ -553,8 +603,22 @@ std::vector<HudItem> layoutHud(const World &world, int width, int height) {
     return items;
   float scale = float(height) / 1080.f;
   float W = float(width) / scale, H = 1080, safe = hud.safe;
+  // First every visible element with its own size (HUD units); a hidden container hides all in it.
+  std::map<std::string, const HudElement *> byName;
+  for (const auto &e : hud.elements)
+    byName[e.name] = &e;
+  std::map<std::string, bool> shown;
+  std::function<bool(const HudElement &)> visible = [&](const HudElement &e) {
+    if (auto it = shown.find(e.name); it != shown.end())
+      return it->second;
+    bool yes = (e.visible.empty() || truthy(resolveText(world, e.visible))) &&
+               (e.in.empty() || visible(*byName.at(e.in)));
+    return shown[e.name] = yes;
+  };
+  std::map<std::string, HudItem> made;
+  std::map<std::string, std::vector<const HudElement *>> inside; // Container -> its elements
   for (const auto &e : hud.elements) {
-    if (!e.visible.empty() && !truthy(resolveText(world, e.visible)))
+    if (!visible(e))
       continue;
     HudItem item;
     item.name = e.name, item.type = e.type, item.scale = scale, item.element = &e;
@@ -595,15 +659,123 @@ std::vector<HudItem> layoutHud(const World &world, int width, int height) {
       };
       item.knobX = get(e.actionX), item.knobY = -get(e.actionY);
     }
+    item.w = w, item.h = h; // HUD units until the end
+    made[e.name] = item;
+    if (!e.in.empty())
+      inside[e.in].push_back(&e);
+  }
+  for (auto &[name, list] : inside)
+    std::stable_sort(list.begin(), list.end(), [](const HudElement *a, const HudElement *b) {
+      return a->order != b->order ? a->order < b->order : a->name < b->name;
+    });
+  // Containers fit their elements (their own width and height, when given, are the least size).
+  std::function<void(const std::string &)> measure = [&](const std::string &name) {
+    auto &item = made.at(name);
+    const auto &e = *item.element;
+    if (!container(e.type))
+      return;
+    const auto &list = inside[name];
+    float main = 0, cross = 0, cellW = 0, cellH = 0;
+    for (const auto *child : list) {
+      measure(child->name);
+      const auto &c = made.at(child->name);
+      cellW = std::max(cellW, c.w), cellH = std::max(cellH, c.h);
+      if (e.type == "column")
+        main += c.h, cross = std::max(cross, c.w);
+      else if (e.type == "row")
+        main += c.w, cross = std::max(cross, c.h);
+    }
+    float gaps = list.empty() ? 0 : e.gap * float(list.size() - 1);
+    float w = 0, h = 0;
+    if (e.type == "column")
+      w = cross, h = main + gaps;
+    else if (e.type == "row")
+      w = main + gaps, h = cross;
+    else {
+      int cols = std::min<int>(e.columns, std::max<int>(1, int(list.size())));
+      int rows = (int(list.size()) + e.columns - 1) / e.columns;
+      w = list.empty() ? 0 : cellW * float(cols) + e.gap * float(cols - 1);
+      h = list.empty() ? 0 : cellH * float(rows) + e.gap * float(std::max(rows - 1, 0));
+    }
+    item.w = std::max(e.width, w + 2 * e.padding);
+    item.h = std::max(e.height, h + 2 * e.padding);
+  };
+  // Then places: top-level elements at their anchors, the rest inside their containers.
+  std::function<void(const std::string &, float, float)> place = [&](const std::string &name,
+                                                                     float x, float y) {
+    auto &item = made.at(name);
+    const auto &e = *item.element;
+    item.x = x + e.offsetX, item.y = y + e.offsetY;
+    if (!container(e.type))
+      return;
+    const auto &list = inside[name];
+    float innerW = item.w - 2 * e.padding, innerH = item.h - 2 * e.padding;
+    float left = item.x + e.padding, top = item.y + e.padding;
+    auto across = [&](float room, float size) {
+      return e.align == "center" ? (room - size) / 2 : e.align == "end" ? room - size : 0.f;
+    };
+    float cellW = 0, cellH = 0;
+    for (const auto *child : list)
+      cellW = std::max(cellW, made.at(child->name).w),
+      cellH = std::max(cellH, made.at(child->name).h);
+    float cursor = 0;
+    for (size_t i = 0; i < list.size(); i++) {
+      auto &c = made.at(list[i]->name);
+      if (e.type == "column") {
+        if (e.align == "stretch")
+          c.w = innerW;
+        place(c.name, left + across(innerW, c.w), top + cursor);
+        cursor += c.h + e.gap;
+      } else if (e.type == "row") {
+        if (e.align == "stretch")
+          c.h = innerH;
+        place(c.name, left + cursor, top + across(innerH, c.h));
+        cursor += c.w + e.gap;
+      } else {
+        int col = int(i) % e.columns, row = int(i) / e.columns;
+        if (e.align == "stretch")
+          c.w = cellW, c.h = cellH;
+        place(c.name, left + float(col) * (cellW + e.gap) + across(cellW, c.w),
+              top + float(row) * (cellH + e.gap) + across(cellH, c.h));
+      }
+    }
+  };
+  for (const auto &e : hud.elements) {
+    if (!made.contains(e.name) || !e.in.empty())
+      continue;
+    measure(e.name);
+    const auto &item = made.at(e.name);
+    float w = item.w, h = item.h;
     int col = e.anchor % 3, row = e.anchor / 3;
     float ax = col == 0 ? safe : col == 1 ? W / 2 : W - safe;
     float ay = row == 0 ? safe : row == 1 ? H / 2 : H - safe;
-    float x = col == 0 ? ax : col == 1 ? ax - w / 2 : ax - w;
-    float y = row == 0 ? ay : row == 1 ? ay - h / 2 : ay - h;
-    x += e.offsetX, y += e.offsetY;
-    item.x = x * scale, item.y = y * scale, item.w = w * scale, item.h = h * scale;
-    items.push_back(std::move(item));
+    place(e.name,
+          col == 0   ? ax
+          : col == 1 ? ax - w / 2
+                     : ax - w,
+          row == 0   ? ay
+          : row == 1 ? ay - h / 2
+                     : ay - h);
   }
+  // Drawn by layer, containers before what they hold, then in name order.
+  std::map<std::string, int> depth;
+  for (const auto &e : hud.elements) {
+    int d = 0;
+    for (auto at = &e; !at->in.empty(); at = byName.at(at->in))
+      d++;
+    depth[e.name] = d;
+  }
+  for (const auto &e : hud.elements)
+    if (auto it = made.find(e.name); it != made.end()) {
+      auto item = it->second;
+      item.x *= scale, item.y *= scale, item.w *= scale, item.h *= scale;
+      items.push_back(std::move(item));
+    }
+  std::stable_sort(items.begin(), items.end(), [&](const HudItem &a, const HudItem &b) {
+    if (a.element->layer != b.element->layer)
+      return a.element->layer < b.element->layer;
+    return depth[a.name] < depth[b.name];
+  });
   return items;
 }
 
@@ -614,7 +786,11 @@ std::optional<HudTouch> touchHud(const World &world, int width, int height, floa
       continue;
     float cx = it->x + it->w / 2, cy = it->y + it->h / 2, r = std::max(it->w, it->h) / 2;
     float dx = (x - cx) / r, dy = (y - cy) / r;
-    if (dx * dx + dy * dy > (it->type == "joystick" ? 1.6f : 1.f))
+    bool round = std::abs(it->w - it->h) < 1;
+    if (it->type == "button" && !round) { // Menu buttons and the like: their rectangle
+      if (std::abs(x - cx) > it->w / 2 || std::abs(y - cy) > it->h / 2)
+        continue;
+    } else if (dx * dx + dy * dy > (it->type == "joystick" ? 1.6f : 1.f))
       continue;
     HudTouch t;
     if (it->type == "button") {
@@ -646,6 +822,8 @@ Json hudReport(const World &world, int width, int height) {
                 {"fraction", std::clamp(item.value / item.max, 0.0, 1.0)}});
     if (item.type == "button")
       e.update({{"action", item.element->action}, {"pressed", item.pressed}});
+    if (!item.element->in.empty())
+      e["in"] = item.element->in;
     if (item.type == "joystick")
       e.update({{"actions", {item.element->actionX, item.element->actionY}},
                 {"deflection", {item.knobX, -item.knobY}}});

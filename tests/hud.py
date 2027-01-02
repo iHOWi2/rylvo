@@ -167,4 +167,62 @@ with tempfile.TemporaryDirectory() as tmp:
             s('record', file='with', codec='png', frames=1, width=160, height=90)
             s('record', file='without', codec='png', frames=1, width=160, height=90, hud=False)
             assert (tmp / 'with/frame_000001.png').read_bytes() != (tmp / 'without/frame_000001.png').read_bytes()
+    # Containers: a menu column with a title and wide buttons, a row, a grid; tapping menu buttons.
+    menu = {'theme': 'clean', 'elements': {
+        'menu': {'type': 'column', 'anchor': 'center', 'panel': True, 'gap': 20, 'align': 'stretch',
+                 'visible': '{paused}'},
+        'title': {'type': 'text', 'text': 'Пауза', 'size': 64, 'in': 'menu', 'order': 0, 'align': 'center'},
+        'resume': {'type': 'button', 'action': 'resume', 'label': 'Продолжить', 'width': 360, 'height': 90,
+                   'in': 'menu', 'order': 1},
+        'quit': {'type': 'button', 'action': 'quit', 'label': 'Выход', 'width': 300, 'height': 90,
+                 'in': 'menu', 'order': 2},
+        'icons': {'type': 'row', 'anchor': 'top_right', 'gap': 8, 'align': 'center'},
+        'i1': {'type': 'panel', 'width': 50, 'height': 50, 'in': 'icons', 'order': 2},
+        'i2': {'type': 'panel', 'width': 50, 'height': 80, 'in': 'icons', 'order': 1},
+        'gone': {'type': 'panel', 'width': 50, 'height': 50, 'in': 'icons', 'visible': False},
+        'inv': {'type': 'grid', 'columns': 3, 'gap': 10, 'anchor': 'bottom_left'},
+        **{'slot%d' % i: {'type': 'panel', 'width': 60, 'height': 60, 'in': 'inv'} for i in range(5)},
+        'jump': {'type': 'button', 'action': 'jump', 'label': 'A'}}}
+    scene = {'camera': [0, 5, 10], 'landscape': False, 'vars': {'paused': True, 'resumed': 0},
+             'entities': {'floor': floor}, 'hud': menu,
+             'triggers': {'go': {'when': 'pressed(resume)', 'actions': [{'set': {'resumed': 'resumed + 1', 'paused': False}}]}}}
+    with Session(scene) as s:
+        m = s.layout()
+        title, resume, quit = m['title']['rect'], m['resume']['rect'], m['quit']['rect']
+        # The column: centred on the screen, padded (16 with a panel), 20 apart, stretched to the widest.
+        assert m['menu']['rect'] == [1920 / 2 - 196, 1080 / 2 - m['menu']['rect'][3] / 2, 392, m['menu']['rect'][3]], m['menu']
+        assert resume[0] == quit[0] == title[0] == m['menu']['rect'][0] + 16 and resume[2] == quit[2] == 360
+        assert resume[1] == title[1] + title[3] + 20 and quit[1] == resume[1] + 110 and m['quit']['in'] == 'menu'
+        # The row: by order (i2 first), hidden elements take no room, centred across.
+        assert m['i2']['rect'][0] < m['i1']['rect'][0] and 'gone' not in m
+        assert m['icons']['rect'] == [1920 - 24 - 108, 24, 108, 80] and m['i1']['rect'][1] == 24 + 15
+        # The grid: 3 columns, rows below, at the bottom left.
+        assert [m['slot%d' % i]['rect'][:2] for i in range(5)] == [[24, 1080 - 24 - 130], [94, 926], [164, 926],
+                                                                     [24, 996], [94, 996]], m['slot0']
+        # Round buttons stay round; wide ones are hit by their rectangle, not a circle over the neighbours.
+        assert s('tap', width=1920, height=1080, x=quit[0] + 150, y=quit[1] - 8)['hit'] is None  # The gap
+        assert s('tap', width=1920, height=1080, x=quit[0] + 150, y=quit[1] + 45)['hit'] == {'quit': 1}
+        assert s('tap', width=1920, height=1080, x=5, y=5)['hit'] is None
+        tapped = s('tap', width=1920, height=1080, x=resume[0] + 5, y=resume[1] + 45)  # Near the end
+        assert tapped['hit'] == {'resume': 1}, tapped
+        # The tap pressed resume: the trigger ran; paused is false, so the menu and all in it hide.
+        assert s('eval', expr='resumed')['value'] == 1 and s('eval', expr='paused')['value'] is False
+        assert not {'menu', 'title', 'resume', 'quit'} & set(s.layout()), s.layout().keys()
+        s('undo')  # A tap is undone like input
+        assert s('eval', expr='paused')['value'] is True
+        assert 'controls' not in s('inspect')  # Buttons work without controls; none are saved
+    for element, path, words in [
+            ({'x': {'type': 'panel', 'in': 'nowhere'}}, 'hud.elements.x.in', 'row, column or grid'),
+            ({'p': {'type': 'panel'}, 'x': {'type': 'panel', 'in': 'p'}}, 'hud.elements.x.in', 'row, column or grid'),
+            ({'c': {'type': 'column'}, 'x': {'type': 'panel', 'in': 'c', 'anchor': 'top'}}, 'hud.elements.x.anchor',
+             'placed by it'),
+            ({'a': {'type': 'row', 'in': 'b'}, 'b': {'type': 'row', 'in': 'a'}}, 'hud.elements.a.in', 'circle'),
+            ({'x': {'type': 'panel', 'gap': 4}}, 'hud.elements.x.gap', 'only containers'),
+            ({'x': {'type': 'row', 'columns': 4}}, 'hud.elements.x.columns', 'only a grid'),
+            ({'x': {'type': 'column', 'align': 'middle'}}, 'hud.elements.x.align', 'stretch')]:
+        (tmp / 'bad.json').write_text(json.dumps({'camera': [0, 5, 10], 'entities': {}, 'hud': {'elements': element}}),
+                                      encoding='utf-8')
+        out = json.loads(subprocess.run([exe, 'inspect', 'bad.json'], cwd=tmp, capture_output=True, text=True,
+                                        encoding='utf-8').stdout)
+        assert not out['ok'] and out['error'].startswith(path + ':') and words in out['error'], (path, out)
 print('hud: ok')

@@ -10,7 +10,7 @@ description: Inspect and drive a running Rylvo game through its developer channe
 - REQUEST is an op name (`status`) or JSON (`'{"op": "eval", "expr": "coins"}'`).
 
 ## Ops
-`status` · `inspect` {id} · `eval` {expr} · `hud` (this screen's layout) · `events` {since} (trigger events with `seq`, logs, errors; use `next`) · `pause` / `resume` · `step` {frames} (paused only) · `input` {actions, frames} · `patch` {data} · `restart`.
+`status` · `inspect` {id} · `eval` {expr} · `hud` (this screen's layout) · `events` {since} (trigger events with `seq`, logs, errors; use `next`) · `pause` / `resume` · `step` {frames} (paused only) · `input` {actions, frames} · `tap` {x, y, frames} · `patch` {data} · `restart`.
 
 ## Workflow
 1. `status`, then `events` since 0 to read logs and failed actions.

@@ -88,7 +88,8 @@ struct Controls {
   float sensitivity = 1, deadZone = .15f, smoothing = .1f, speed = 4.5f, runSpeed = 8, jump = 5,
         turnSpeed = 180, distance = 5, height = 1.6f, pitch = -12, yaw = 0;
   bool invertY = false, facingPlusZ = true;
-  Json source; // The validated "controls" object (null: no controls)
+  Json source;          // The validated "controls" object (null: no controls)
+  bool implied = false; // Made for HUD buttons in a scene without controls (not saved)
   // State
   float camYaw = 0, camPitch = 0, heading = 0, vehicleSpeed = 0;
   std::map<std::string, float> held;   // Action values held now (-1..1)
@@ -129,6 +130,12 @@ struct HudElement {
   float offsetX = 0, offsetY = 0, width = 0, height = 0, size = 36, max = 100, opacity = 1;
   bool panel = false;
   HudStyle style;
+  // Containers (row, column, grid) place the elements that name them in "in", by order then name.
+  std::string in;  // The container this element sits in (empty: placed by its anchor)
+  float order = 0; // Place among the container's elements
+  float gap = 12, padding = 0;
+  int columns = 2;       // grid
+  bool anchored = false; // anchor given (not allowed inside a container)
 };
 struct Font;
 struct Pixels;

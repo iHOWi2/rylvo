@@ -27,7 +27,8 @@ with tempfile.TemporaryDirectory() as tmp:
              'controls': {'scheme': 'third_person', 'player': 'hero', 'bindings': {'use': ['key:e']}},
              'triggers': {'count': {'every': .5, 'actions': [{'set': {'n': 'n + 1'}}, {'log': 'n={n}'}]},
                           'use': {'when': 'pressed(use)', 'actions': [{'set': {'uses': 'uses + 1'}}]}},
-             'hud': {'elements': {'score': {'type': 'text', 'text': 'N {n}'}}}}
+             'hud': {'elements': {'score': {'type': 'text', 'text': 'N {n}'},
+                                  'use_btn': {'type': 'button', 'action': 'use', 'label': 'E', 'anchor': 'center'}}}}
     (tmp / 'game.json').write_text(json.dumps(scene), encoding='utf-8')
     port = free_port()
 
@@ -67,12 +68,20 @@ with tempfile.TemporaryDirectory() as tmp:
         assert stepped['tick'] == tick + 30 and call('eval', expr='n')['value'] == n + 1, stepped
         assert [e['trigger'] for e in stepped['triggers']] == ['count'] and stepped['triggers'][0]['log'], stepped
         hud = call('hud')
-        assert hud['elements'][0]['text'] == 'N %d' % (n + 1) and hud['width'] == 1280, hud
+        score = [e for e in hud['elements'] if e['name'] == 'score'][0]
+        assert score['text'] == 'N %d' % (n + 1) and hud['width'] == 1280, hud
 
         # Input held through the channel presses actions, as a player would.
         call('input', actions={'use': 1}, frames=2)
         call('step', frames=3)
         assert call('eval', expr='uses')['value'] == 1
+
+        # A tap on this screen's HUD presses the button there.
+        button = [e for e in call('hud')['elements'] if e['name'] == 'use_btn'][0]['rect']
+        assert call('tap', x=button[0] + button[2] / 2, y=button[1] + button[3] / 2)['hit'] == {'use': 1}
+        call('step', frames=2)
+        assert call('eval', expr='uses')['value'] == 2
+        assert call('tap', x=1, y=1)['hit'] is None
 
         # Events since a sequence number; everything the game logged is there.
         events = call('events', since=0)

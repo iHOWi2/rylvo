@@ -2,7 +2,19 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.24.0 · unreleased
+## 0.25.0 · unreleased
+
+### Added
+- HUD containers: `row`, `column` and `grid` place the elements that name them in `in` (by `order`), with `gap`, `padding`, `align` (start, center, end, stretch), `columns` and `panel`; they nest, fit what they hold, and hiding one hides all in it (menus, screens, inventories).
+- Rectangular buttons: a button with a `height` different from its width is a menu button with the theme's corners; its label is sized by the shorter side.
+- `tap` op (serve and the developer channel): touches the HUD at a point like a finger and holds what is there, to test menus and on-screen controls.
+
+### Fixed
+- Wide buttons took touches in a circle as wide as the button, reaching over their neighbours; they now take touches within their rectangle (round buttons keep their circle).
+- HUD buttons did nothing in scenes without `controls` (a title screen): such scenes now act as if they had `{"scheme": "none"}` (not saved), and `input` accepts actions of HUD buttons and joysticks without a binding.
+- The built-in schema had grown past 64 KiB in one string literal, which MSVC refuses (Windows builds would have failed); it is now kept in pieces, and GCC/Clang builds fail on such literals too (`-Werror=overlength-strings`).
+
+## 0.24.0
 
 ### Added
 - Prefabs: entities made from templates with `"prefab"` and their own fields on top. Ready-made ones (`builtin:crate`, `buoy`, `coin`, `rock_pile`, `campfire`, `fountain`, `lookout`), the scene's own in `prefabs` (inline, built on another prefab, or a `.json` file shared by levels with paths relative to it), and in spawn actions.
