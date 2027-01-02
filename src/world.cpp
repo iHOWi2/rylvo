@@ -706,7 +706,7 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
   fields(j, {"camera", "yaw",       "pitch",    "roll",      "sun",     "daylight",
              "fov",    "seed",      "tick",     "landscape", "physics", "weather",
              "sky",    "grade",     "triggers", "controls",  "hud",     "look_at",
-             "follow", "animation", "entities", "game"},
+             "follow", "animation", "entities", "game",      "vars",    "timers"},
          "");
   auto landscape = optional(j, "landscape");
   if (landscape && !landscape->is_boolean())
@@ -848,8 +848,12 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
       throw Error("limit", "entities." + id + ".sound: scene models and sounds exceed 256 MiB");
     w.sounds.emplace(e.sound->key, std::move(clip));
   }
+  if (auto vars = optional(j, "vars"))
+    parseVars(*vars, w);
   if (auto triggers = optional(j, "triggers"))
     parseTriggers(*triggers, w);
+  if (auto timers = optional(j, "timers"))
+    parseTimers(*timers, w);
   if (auto controls = optional(j, "controls")) {
     w.controls = parseControls(*controls, w);
     // An edit is not a new game: inputs held, presses and momentum carry over (momentum only
@@ -1039,8 +1043,12 @@ Json World::snapshot(const fs::path &output) const {
                 {"entities", objects}};
   for (const auto &[key, value] : animation.source.items())
     scene[key] = value;
+  if (!vars.empty())
+    scene["vars"] = vars;
   if (!triggers.empty())
     scene["triggers"] = triggerSnapshot(*this);
+  if (!timers.empty())
+    scene["timers"] = timerSnapshot(*this);
   if (controls.active())
     scene["controls"] = controlsSnapshot(controls);
   if (game.active()) {
@@ -1071,7 +1079,8 @@ Json World::snapshot(const fs::path &output) const {
         }
     }
   }
-  if (!output.empty() && scene.contains("triggers")) { // Files named by spawned entities
+  if (!output.empty() && (scene.contains("triggers") || scene.contains("timers"))) {
+    // Files named by spawned entities and patches, in triggers and waiting timers
     auto to = fs::absolute(output).parent_path();
     auto entity = [&](Json &e) {
       if (!e.is_object())
@@ -1085,12 +1094,10 @@ Json World::snapshot(const fs::path &output) const {
           e["sound"]["file"].is_string())
         e["sound"]["file"] = relocateMaterial(e["sound"]["file"], folder, to);
     };
-    for (auto &[name, t] : scene["triggers"].items())
-      for (auto &action : t["actions"]) {
-        if (action.contains("spawn"))
-          entity(action["spawn"]["entity"]);
-        if (!action.contains("patch") || !action["patch"].is_object())
-          continue;
+    auto relocate = [&](Json &action) {
+      if (action.contains("spawn"))
+        entity(action["spawn"]["entity"]);
+      if (action.contains("patch") && action["patch"].is_object()) {
         auto &patch = action["patch"];
         if (patch.contains("entities") && patch["entities"].is_object())
           for (auto &[id, e] : patch["entities"].items())
@@ -1102,6 +1109,13 @@ Json World::snapshot(const fs::path &output) const {
             patch["grade"].contains("lut") && patch["grade"]["lut"].is_string())
           patch["grade"]["lut"] = relocateMaterial(patch["grade"]["lut"], folder, to);
       }
+    };
+    if (scene.contains("triggers"))
+      for (auto &[name, t] : scene["triggers"].items())
+        eachAction(t["actions"], relocate);
+    if (scene.contains("timers"))
+      for (auto &t : scene["timers"])
+        eachAction(t["do"], relocate);
   }
   if (!grade.source.is_null()) {
     scene["grade"] = grade.source;

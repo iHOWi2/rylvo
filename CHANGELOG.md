@@ -2,7 +2,24 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.20.1 · unreleased
+## 0.21.0 · unreleased
+
+Game logic, the next step after the game-creation report (REPORT-GAME-CREATION-0.20.0-5facccc): rules that needed workarounds with meta and patches are now written directly.
+
+### Added
+- Scene variables: `vars` (numbers, text, true/false), saved, undone and restored with the scene; setting an undeclared variable is a load error.
+- Expressions: operators, comparisons, `&& || !`, `?:`, variables, `tick`, `time`, entity fields (`id.position.x`, `id.speed`, `id.meta.key`...) and functions (`min max abs floor ceil round sqrt pow sign clamp random distance count exists has pressed held str num len value`). Checked when the scene loads, with the field path in errors; compiled once. `random` is deterministic.
+- Triggers: `when` (fires on a condition's edges: enter, exit, inside), `every` (a period in seconds) and an `if` guard for any trigger.
+- Actions: `set` (variables and `id.meta.key`; all values are computed before any is assigned, and nothing changes if one fails), `if`/`then`/`else`, `after`/`do` (timers saved in the scene as `timers`) and `log` (template messages in events, printed by `rylvo play`, logcat on Android).
+- HUD templates take variables and expressions: `{coins}`, `{coins * 10}`.
+- `eval` op: an expression's value against the current scene.
+- docs/logic.md, skill rylvo-logic, tests/logic.py (in CI).
+
+### Changed
+- `$entity`, `$trigger` and `$n` are also replaced in the keys of actions (set targets, ids in patches).
+- `rename`, `files`, `save` and `rylvo build` follow actions nested in `if` and `after`.
+
+## 0.20.1
 
 Fixes from building and playing a real game with 0.20.0 (REPORT-GAME-CREATION-0.20.0-5facccc); both bugs reproduced first.
 

@@ -179,16 +179,19 @@ Json sceneFiles(const World &world) {
     }
   }
   const Json triggers = s.value("triggers", Json::object());
-  for (const auto &[name, t] : triggers.items()) {
-    const Json actions = t.value("actions", Json::array());
-    for (const auto &action : actions) {
-      auto where = "triggers." + name + ".actions";
+  auto files = [&](Json actions, const std::string &where) { // Nested if/after lists too
+    eachAction(actions, [&](Json &action) {
       if (action.contains("spawn"))
         c.entity(action["spawn"].value("entity", Json()), where + ".spawn");
       if (action.contains("patch") && action["patch"].is_object())
         c.scene(action["patch"], where + ".patch.");
-    }
-  }
+    });
+  };
+  for (const auto &[name, t] : triggers.items())
+    files(t.value("actions", Json::array()), "triggers." + name + ".actions");
+  const Json timers = s.value("timers", Json::array());
+  for (size_t i = 0; i < timers.size(); i++)
+    files(timers[i].value("do", Json::array()), "timers[" + std::to_string(i) + "].do");
   if (!world.game.icon.empty())
     c.add(world.game.icon, "game.icon");
   // Credits beside the assets travel with them.

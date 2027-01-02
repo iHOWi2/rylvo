@@ -1,0 +1,1 @@
+value('hero.position.x') + len('ab\'c') + num('4e2') + count(t)

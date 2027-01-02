@@ -296,9 +296,26 @@ struct Trigger {
   Json actions, source;
   std::set<std::string> inside; // State: who is in the zone now
   int fired = 0, last = -1;     // State: times fired, tick of the last firing
+  std::string when;             // Condition trigger: fires on its edges (on: enter/exit/inside)
+  int every = 0;                // Timer trigger: fires every this many ticks
+  std::string guard;            // "if": an expression that must hold for a firing
+  bool was = false;             // State: the condition's value on the last tick
+  std::string failure;          // The last condition error reported (not saved)
   bool contains(Vec p) const;
   bool accepts(const std::string &id, const struct Entity &e) const;
 };
+// Actions waiting for their time (the after action); saved with the scene.
+struct Timer {
+  int at = 0; // Tick when the actions run
+  std::string trigger, entity;
+  int n = 0;
+  Json actions; // With $entity, $trigger and $n already replaced
+};
+void parseVars(const Json &j, World &w);
+void parseTimers(const Json &j, World &w);
+Json timerSnapshot(const World &w);
+// Calls fn for every action in a list, including those nested in if/then/else and after/do.
+void eachAction(Json &actions, const std::function<void(Json &)> &fn);
 struct PhysicsSettings {
   float gravity = 9.81f, waterDensity = 1000, seabed = -30, wind = 0;
   bool operator==(const PhysicsSettings &) const = default;
@@ -338,8 +355,16 @@ struct World {
   void placeCamera();
   std::map<std::string, std::shared_ptr<const AudioClip>> sounds = {}; // By Sound::key
   std::map<std::string, Trigger> triggers = {};
-  // Runs the triggers for the current tick and returns what fired.
+  // Runs the due timers and the triggers for the current tick and returns what fired.
   Json fire();
+  std::map<std::string, Json> vars = {}; // Scene variables (numbers, text, true/false)
+  std::vector<Timer> timers = {};        // In the order they were started
+  mutable uint64_t draws = 0;            // random() calls this tick
+  // Runs a list of trigger actions (already substituted); errors and log lines are collected.
+  void runActions(Json actions, const std::string &entity, const std::string &trigger, int n,
+                  Json &errors, Json &logs, int depth = 0);
+  // Applies a JSON Merge Patch to the scene from inside a tick (inputs held carry over).
+  void patchScene(const Json &patch);
   // Places parented entities from their parents (called by animate).
   void resolveParents();
   CameraBasis basis() const { return cameraBasis(yaw, pitch, roll); }

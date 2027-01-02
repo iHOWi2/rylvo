@@ -52,6 +52,8 @@ With `parent`, `position` and `rotation` are in the parent's frame: the child fo
 
 In action strings, `$entity` is the entity that fired the trigger, `$trigger` its name and `$n` how many times it has fired. Each placeholder is replaced once, so ids may contain any characters. Zones are checked after every tick of `step`, `record`, `bench` and the viewer; a scene with triggers steps one tick at a time so nothing is skipped. `step` and `record` replies list what fired (`triggers`: trigger, event, entity, tick; up to 256, with `triggers_total`). `rename` updates literal targets of actions (and parents of spawned entities), but not ids inside a `patch` action. An action that cannot run (a removed entity, an invalid spawn) is reported in the event's `errors` and the others still run. Trigger state (who is inside, times fired) is part of the scene: undo restores it and a reloaded save does not fire `enter` again for entities already inside.
 
+Variables, expressions, condition (`when`) and timer (`every`) triggers, guards (`if`) and the `set`, `if`, `after` and `log` actions are described in [logic.md](logic.md).
+
 ## Wind on bodies
 
 ```json

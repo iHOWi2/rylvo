@@ -1,5 +1,8 @@
 #include "world.hpp"
+#include "expr.hpp"
+#include "hud.hpp"
 #include <algorithm>
+#include <cmath>
 #include <functional>
 
 namespace rylvo {
@@ -19,18 +22,66 @@ std::string text(const Json &v, const std::string &path) {
     bad(path, "expected a non-empty string");
   return v.get<std::string>();
 }
-const std::vector<std::string> verbs = {"patch",  "impulse", "velocity", "color", "tag",  "meta",
-                                        "remove", "spawn",   "effect",   "clip",  "sound"};
-void checkAction(const Json &a, const std::string &path) {
-  if (!a.is_object() || a.size() != 1)
+const std::vector<std::string> verbs = {"patch", "impulse", "velocity", "color",  "tag",
+                                        "meta",  "remove",  "spawn",    "effect", "clip",
+                                        "sound", "set",     "log",      "if",     "after"};
+// The verb of an action: if and after are written with their companions (then/else, do).
+std::string verbOf(const Json &a) {
+  if (a.contains("if"))
+    return "if";
+  if (a.contains("after"))
+    return "after";
+  return a.begin().key();
+}
+// A set target: a declared variable, or id.meta.key (id may be $entity).
+bool metaTarget(const std::string &target) {
+  auto at = target.find(".meta.");
+  return at != std::string::npos && at > 0 && at + 6 < target.size();
+}
+void checkActions(const Json &actions, const std::string &path, const World &w, int depth);
+void checkAction(const Json &a, const std::string &path, const World &w, int depth) {
+  if (!a.is_object() || a.empty())
     bad(path, "expected an object with one action: patch, impulse, velocity, color, tag, meta, "
-              "remove, spawn, effect, sound or clip");
-  auto first = a.begin();
-  const std::string verb = first.key();
-  const Json &v = first.value();
+              "remove, spawn, effect, sound, clip, set, log, if (with then/else) or after "
+              "(with do)");
+  const std::string verb = verbOf(a);
   auto at = path + "." + verb;
   if (std::find(verbs.begin(), verbs.end(), verb) == verbs.end())
     bad(at, "unknown action");
+  if (verb == "if" || verb == "after") {
+    if (depth >= 8)
+      bad(at, "actions nest at most 8 deep");
+    for (const auto &[key, value] : a.items())
+      if (verb == "if" ? key != "if" && key != "then" && key != "else"
+                       : key != "after" && key != "do")
+        bad(path + "." + key, verb == "if" ? "unknown field; expected if, then and else"
+                                           : "unknown field; expected after and do");
+    if (verb == "if") {
+      if (a["if"].is_string())
+        checkExpr(a["if"].get<std::string>(), w, at);
+      else if (!a["if"].is_boolean())
+        bad(at, "expected a condition (an expression string)");
+      if (!a.contains("then") && !a.contains("else"))
+        bad(at, "give then, else or both");
+      for (auto key : {"then", "else"})
+        if (a.contains(key))
+          checkActions(a[key], path + "." + key, w, depth + 1);
+    } else {
+      const auto &delay = a["after"];
+      if (delay.is_string())
+        checkExpr(delay.get<std::string>(), w, at);
+      else if (!delay.is_number() || delay <= 0 || delay > 86400)
+        bad(at, "expected seconds from 0 to 86400 (or an expression)");
+      if (!a.contains("do"))
+        bad(path + ".do", "required: the actions to run later");
+      checkActions(a["do"], path + ".do", w, depth + 1);
+    }
+    return;
+  }
+  if (a.size() != 1)
+    bad(path, "expected an object with one action");
+  auto first = a.begin();
+  const Json &v = first.value();
   auto fields = [&](std::initializer_list<const char *> allowed,
                     std::initializer_list<const char *> required) {
     if (!v.is_object())
@@ -78,7 +129,31 @@ void checkAction(const Json &a, const std::string &path) {
   } else if (verb == "clip") {
     fields({"id", "name", "speed", "loop"}, {"id", "name"});
     text(v["name"], at + ".name");
+  } else if (verb == "set") {
+    if (!v.is_object() || v.empty() || v.size() > 32)
+      bad(at, "expected {target: value} with 1 to 32 targets (variables or id.meta.key)");
+    for (const auto &[target, value] : v.items()) {
+      auto where = at + "." + target;
+      bool meta = metaTarget(target);
+      if (!meta && !w.vars.contains(target))
+        bad(where, "unknown variable; declare it in vars (or set id.meta.key)");
+      if (value.is_string())
+        checkExpr(value.get<std::string>(), w, where);
+      else if (!value.is_number() && !value.is_boolean() && !(meta && value.is_null()))
+        bad(where, "expected an expression string, a number or true/false" +
+                       std::string(meta ? " (null removes the key)" : ""));
+    }
+  } else if (verb == "log") {
+    if (!v.is_string() || v.get_ref<const std::string &>().empty() ||
+        v.get<std::string>().size() > 1024)
+      bad(at, "expected a message of 1 to 1024 bytes; {expression} parts are filled in");
   }
+}
+void checkActions(const Json &actions, const std::string &path, const World &w, int depth) {
+  if (!actions.is_array() || actions.size() > 32)
+    bad(path, "expected a list of up to 32 actions (it may be empty)");
+  for (size_t i = 0; i < actions.size(); i++)
+    checkAction(actions[i], path + "[" + std::to_string(i) + "]", w, depth);
 }
 // $entity, $trigger and $n (times fired) in every string of an action.
 Json substitute(const Json &value, const std::string &entity, const std::string &trigger, int n) {
@@ -103,7 +178,14 @@ Json substitute(const Json &value, const std::string &entity, const std::string 
     }
     return out;
   }
-  if (value.is_array() || value.is_object()) {
+  if (value.is_object()) { // Keys too: set targets such as $entity.meta.hp, spawned ids
+    Json out = Json::object();
+    for (const auto &[key, item] : value.items())
+      out[substitute(Json(key), entity, trigger, n).get<std::string>()] =
+          substitute(item, entity, trigger, n);
+    return out;
+  }
+  if (value.is_array()) {
     Json out = value;
     for (auto &item : out)
       item = substitute(item, entity, trigger, n);
@@ -111,7 +193,76 @@ Json substitute(const Json &value, const std::string &entity, const std::string 
   }
   return value;
 }
+// A set value: strings are expressions, numbers and true/false are themselves.
+Json setValue(const Json &value, const World &w) {
+  return value.is_string() ? evaluate(value.get<std::string>(), w) : value;
+}
 } // namespace
+
+void eachAction(Json &actions, const std::function<void(Json &)> &fn) {
+  if (!actions.is_array())
+    return;
+  for (auto &action : actions) {
+    if (!action.is_object())
+      continue;
+    fn(action);
+    for (auto key : {"then", "else", "do"})
+      if (action.contains(key) && (action.contains("if") || action.contains("after")))
+        eachAction(action[key], fn);
+  }
+}
+
+void parseVars(const Json &j, World &w) {
+  if (!j.is_object())
+    bad("vars", "expected variables by name with their values");
+  if (j.size() > 256)
+    throw Error("limit", "vars: at most 256 variables");
+  for (const auto &[name, value] : j.items()) {
+    if (!varName(name))
+      bad("vars." + name, "a variable name is a letter or _ then letters, digits and _ (at most " +
+                              std::string("64), and not tick, time, true, false or null"));
+    if (!value.is_number() && !value.is_string() && !value.is_boolean())
+      bad("vars." + name, "expected a number, text or true/false");
+    if (value.is_string() && value.get_ref<const std::string &>().size() > 4096)
+      bad("vars." + name, "text is limited to 4096 bytes");
+    if (value.is_number() && !std::isfinite(value.get<double>()))
+      bad("vars." + name, "expected a finite number");
+    w.vars[name] = value;
+  }
+}
+
+void parseTimers(const Json &j, World &w) {
+  if (!j.is_array() || j.size() > 256)
+    bad("timers", "expected the list a snapshot wrote (at most 256 timers)");
+  for (size_t i = 0; i < j.size(); i++) {
+    auto path = "timers[" + std::to_string(i) + "]";
+    const auto &item = j[i];
+    if (!item.is_object())
+      bad(path, "expected {tick, trigger, entity, n, do}");
+    for (const auto &[key, value] : item.items())
+      if (key != "tick" && key != "trigger" && key != "entity" && key != "n" && key != "do")
+        bad(path + "." + key, "unknown field; expected tick, trigger, entity, n and do");
+    Timer t;
+    t.at = integer(item.value("tick", Json()), 0, 200000000, path + ".tick");
+    t.trigger = item.value("trigger", std::string());
+    t.entity = item.value("entity", std::string());
+    t.n = item.contains("n") ? integer(item["n"], 0, 1 << 30, path + ".n") : 0;
+    t.actions = item.value("do", Json());
+    checkActions(t.actions, path + ".do", w, 1);
+    w.timers.push_back(std::move(t));
+  }
+}
+
+Json timerSnapshot(const World &w) {
+  auto out = Json::array();
+  for (const auto &t : w.timers)
+    out.push_back({{"tick", t.at},
+                   {"trigger", t.trigger},
+                   {"entity", t.entity},
+                   {"n", t.n},
+                   {"do", t.actions}});
+  return out;
+}
 
 void parseTriggers(const Json &j, World &w) {
   if (!j.is_object())
@@ -124,32 +275,57 @@ void parseTriggers(const Json &j, World &w) {
       bad(path, "expected a trigger object");
     for (const auto &[key, value] : spec.items())
       if (key != "zone" && key != "who" && key != "on" && key != "once" && key != "cooldown" &&
-          key != "actions" && key != "state" && key != "action")
-        bad(path + "." + key,
-            "unknown field; expected zone, who, on, action, once, cooldown, actions");
+          key != "actions" && key != "state" && key != "action" && key != "when" &&
+          key != "every" && key != "if")
+        bad(path + "." + key, "unknown field; expected zone, who, on, action, when, every, if, "
+                              "once, cooldown, actions");
     Trigger t;
+    if (auto when = spec.find("when"); when != spec.end()) {
+      t.when = text(*when, path + ".when");
+      checkExpr(t.when, w, path + ".when");
+    }
+    if (auto every = spec.find("every"); every != spec.end()) {
+      if (!every->is_number() || *every <= 0 || *every > 86400)
+        bad(path + ".every", "expected seconds from 0 to 86400 (rounded to ticks, at least one)");
+      t.every = std::max(1, int(std::lround(every->get<double>() * 60)));
+    }
+    if (auto guard = spec.find("if"); guard != spec.end()) {
+      t.guard = text(*guard, path + ".if");
+      checkExpr(t.guard, w, path + ".if");
+    }
+    bool timed = !t.when.empty() || t.every;
+    if (timed)
+      for (auto key : {"zone", "who", "action", "every", "when"})
+        if (spec.contains(key) && key != std::string(t.every ? "every" : "when"))
+          bad(path + "." + key, std::string(t.every ? "every" : "when") + " triggers have no " +
+                                    key + "; use if for an extra condition");
+    if (t.every && spec.contains("on"))
+      bad(path + ".on", "every triggers fire on their period; use when for edges");
     if (auto action = spec.find("action"); action != spec.end())
       t.action = text(*action, path + ".action");
     t.hasZone = spec.contains("zone");
-    const auto &zone = spec.contains("zone") ? spec["zone"]
-                       : t.action.empty()    ? Json()
-                                             : Json{{"center", {0, 0, 0}}, {"radius", 1}};
-    if (!zone.is_object() || !zone.contains("center"))
-      bad(path + ".zone", "expected {center, size} (a box) or {center, radius} (a sphere)");
-    for (const auto &[key, value] : zone.items())
-      if (key != "center" && key != "size" && key != "radius")
-        bad(path + ".zone." + key, "unknown field");
-    t.center = vector3(zone["center"], path + ".zone.center", 10000);
-    if (zone.contains("radius") == zone.contains("size"))
-      bad(path + ".zone", "give either size or radius");
-    if (zone.contains("radius")) {
-      if (!zone["radius"].is_number() || zone["radius"] <= 0 || zone["radius"] > 10000)
-        bad(path + ".zone.radius", "expected metres from 0 to 10000");
-      t.radius = zone["radius"].get<float>();
-    } else {
-      t.size = vector3(zone["size"], path + ".zone.size", 20000);
-      if (t.size.x <= 0 || t.size.y <= 0 || t.size.z <= 0)
-        bad(path + ".zone.size", "expected positive sizes");
+    if (!timed) {
+      const auto &zone = spec.contains("zone") ? spec["zone"]
+                         : t.action.empty()    ? Json()
+                                               : Json{{"center", {0, 0, 0}}, {"radius", 1}};
+      if (!zone.is_object() || !zone.contains("center"))
+        bad(path + ".zone", "expected {center, size} (a box) or {center, radius} (a sphere); or "
+                            "use action, when or every instead");
+      for (const auto &[key, value] : zone.items())
+        if (key != "center" && key != "size" && key != "radius")
+          bad(path + ".zone." + key, "unknown field");
+      t.center = vector3(zone["center"], path + ".zone.center", 10000);
+      if (zone.contains("radius") == zone.contains("size"))
+        bad(path + ".zone", "give either size or radius");
+      if (zone.contains("radius")) {
+        if (!zone["radius"].is_number() || zone["radius"] <= 0 || zone["radius"] > 10000)
+          bad(path + ".zone.radius", "expected metres from 0 to 10000");
+        t.radius = zone["radius"].get<float>();
+      } else {
+        t.size = vector3(zone["size"], path + ".zone.size", 20000);
+        if (t.size.x <= 0 || t.size.y <= 0 || t.size.z <= 0)
+          bad(path + ".zone.size", "expected positive sizes");
+      }
     }
     if (auto who = spec.find("who"); who != spec.end()) {
       if (!who->is_object())
@@ -191,10 +367,7 @@ void parseTriggers(const Json &j, World &w) {
       t.cooldown = cooldown->get<double>();
     }
     const auto &actions = spec.contains("actions") ? spec["actions"] : Json();
-    if (!actions.is_array() || actions.size() > 32)
-      bad(path + ".actions", "expected a list of up to 32 actions (it may be empty)");
-    for (size_t i = 0; i < actions.size(); i++)
-      checkAction(actions[i], path + ".actions[" + std::to_string(i) + "]");
+    checkActions(actions, path + ".actions", w, 0);
     t.actions = actions;
     if (auto state = spec.find("state"); state != spec.end()) {
       if (!state->is_object())
@@ -204,6 +377,7 @@ void parseTriggers(const Json &j, World &w) {
           t.inside.insert(id.get<std::string>());
       t.fired = state->value("fired", 0);
       t.last = state->value("last", -1);
+      t.was = state->value("was", false);
     }
     t.source = spec;
     t.source.erase("state");
@@ -215,8 +389,11 @@ Json triggerSnapshot(const World &w) {
   auto out = Json::object();
   for (const auto &[name, t] : w.triggers) {
     out[name] = t.source;
-    if (!t.inside.empty() || t.fired)
+    if (!t.inside.empty() || t.fired || t.was) {
       out[name]["state"] = {{"inside", t.inside}, {"fired", t.fired}, {"last", t.last}};
+      if (t.was)
+        out[name]["state"]["was"] = true;
+    }
   }
   return out;
 }
@@ -266,11 +443,238 @@ void World::resolveParents() {
   }
 }
 
+void World::patchScene(const Json &patch) {
+  auto next = snapshot();
+  next.merge_patch(patch);
+  auto parsed = World::parse(next, folder, this);
+  parsed.tick = tick;
+  parsed.draws = draws;
+  auto held = controls.held;
+  auto down = controls.down, pressed = controls.pressed;
+  auto move = controls.move;
+  bool jumping = controls.jumping;
+  std::map<std::string, std::string> failures;
+  for (const auto &[name, t] : triggers)
+    failures[name] = t.failure;
+  *this = std::move(parsed);
+  controls.held = held, controls.down = down, controls.pressed = pressed;
+  controls.move = move, controls.jumping = jumping;
+  for (auto &[name, t] : triggers)
+    if (failures.contains(name))
+      t.failure = failures[name];
+}
+
+// Actions are taken by value: a patch rebuilds the world, triggers and their lists included.
+void World::runActions(Json actions, const std::string &entity, const std::string &trigger, int n,
+                       Json &errors, Json &logs, int depth) {
+  double now = tick / 60.0;
+  for (const auto &action : actions) {
+    const std::string verb = verbOf(action);
+    const Json v = action.begin().value();
+    try {
+      auto target = [&]() -> Entity & {
+        auto it = entities.find(v["id"].get<std::string>());
+        if (it == entities.end())
+          throw Error("not_found", "unknown entity " + v["id"].get<std::string>());
+        return it->second;
+      };
+      if (verb == "if") {
+        const auto &condition = action["if"];
+        bool yes = condition.is_boolean()
+                       ? condition.get<bool>()
+                       : truthyValue(evaluate(condition.get<std::string>(), *this));
+        const char *branch = yes ? "then" : "else";
+        if (action.contains(branch))
+          runActions(action[branch], entity, trigger, n, errors, logs, depth + 1);
+      } else if (verb == "after") {
+        const auto &delay = action["after"];
+        double seconds = delay.is_number() ? delay.get<double>() : [&] {
+          auto value = evaluate(delay.get<std::string>(), *this);
+          if (!value.is_number())
+            throw Error("invalid_field", "expected a number of seconds, got " + value.dump());
+          return value.get<double>();
+        }();
+        if (!(seconds > 0 && seconds <= 86400))
+          throw Error("invalid_field",
+                      "expected seconds from 0 to 86400, got " + display(Json(seconds)));
+        if (timers.size() >= 256)
+          throw Error("limit", "at most 256 timers wait at once");
+        timers.push_back(
+            {tick + std::max(1, int(std::lround(seconds * 60))), trigger, entity, n, action["do"]});
+      } else if (verb == "set") {
+        // Every value is worked out and every target found first, then all are assigned:
+        // targets do not see each other, and a failing one changes nothing.
+        struct Assignment {
+          std::string key;
+          Json value;
+          Entity *entity = nullptr;
+          std::string rest; // Path in the entity's meta
+        };
+        std::vector<Assignment> plan;
+        for (const auto &[key, value] : v.items()) {
+          Assignment a{key, setValue(value, *this), nullptr, {}};
+          if (vars.contains(key)) {
+            if (!a.value.is_number() && !a.value.is_string() && !a.value.is_boolean())
+              throw Error("invalid_field", key +
+                                               ": variables hold numbers, text or true/false, "
+                                               "not " +
+                                               a.value.dump());
+            if (a.value.is_string() && a.value.get_ref<const std::string &>().size() > 4096)
+              throw Error("limit", key + ": text is limited to 4096 bytes");
+          } else {
+            // id.meta.a.b: the longest id that exists (ids may contain dots).
+            for (auto at = key.find(".meta."); at != std::string::npos;
+                 at = key.find(".meta.", at + 1))
+              if (auto it = entities.find(key.substr(0, at)); it != entities.end())
+                a.entity = &it->second, a.rest = key.substr(at + 6);
+            if (!a.entity)
+              throw Error("not_found", key + ": " +
+                                           (metaTarget(key) ? "unknown entity " +
+                                                                  key.substr(0, key.find(".meta."))
+                                                            : "unknown variable"));
+            if (a.rest.empty() || a.rest.front() == '.' || a.rest.back() == '.' ||
+                a.rest.find("..") != std::string::npos)
+              throw Error("invalid_field", key + ": empty key");
+          }
+          plan.push_back(std::move(a));
+        }
+        for (auto &a : plan) {
+          if (!a.entity) {
+            vars[a.key] = a.value;
+            continue;
+          }
+          Json meta = a.entity->meta.is_object() ? a.entity->meta : Json::object();
+          Json *node = &meta;
+          for (size_t start = 0;;) {
+            auto dot = a.rest.find('.', start);
+            auto part =
+                a.rest.substr(start, dot == std::string::npos ? std::string::npos : dot - start);
+            if (dot == std::string::npos) {
+              if (a.value.is_null())
+                node->erase(part);
+              else
+                (*node)[part] = a.value;
+              break;
+            }
+            if (!node->contains(part) || !(*node)[part].is_object())
+              (*node)[part] = Json::object();
+            node = &(*node)[part];
+            start = dot + 1;
+          }
+          if (meta.dump().size() > 16384)
+            throw Error("limit", a.key + ": meta is limited to 16 KiB");
+          a.entity->meta = meta;
+        }
+      } else if (verb == "log") {
+        auto line = resolveText(*this, v.get<std::string>());
+        if (line.size() > 1024)
+          line = line.substr(0, 1024);
+        if (logs.size() < 64)
+          logs.push_back(line);
+      } else if (verb == "impulse" || verb == "velocity") {
+        auto &e = target();
+        if (e.animated || !e.parent.empty())
+          throw Error("conflict", "animated and parented entities follow their track or parent");
+        Vec dv{v["velocity"][0].get<float>(), v["velocity"][1].get<float>(),
+               v["velocity"][2].get<float>()};
+        e.velocity = verb == "impulse" ? e.velocity + dv : dv;
+        e.velocity = {std::clamp(e.velocity.x, -100.f, 100.f),
+                      std::clamp(e.velocity.y, -100.f, 100.f),
+                      std::clamp(e.velocity.z, -100.f, 100.f)};
+      } else if (verb == "color") {
+        target().color = {v["color"][0].get<float>(), v["color"][1].get<float>(),
+                          v["color"][2].get<float>()};
+      } else if (verb == "tag") {
+        auto &e = target();
+        if (v.contains("remove"))
+          std::erase(e.tags, v["remove"].get<std::string>());
+        if (v.contains("add") &&
+            std::find(e.tags.begin(), e.tags.end(), v["add"].get<std::string>()) == e.tags.end()) {
+          if (e.tags.size() >= 16)
+            throw Error("limit", "at most 16 tags");
+          e.tags.push_back(v["add"].get<std::string>());
+        }
+      } else if (verb == "meta") {
+        auto &e = target();
+        Json meta = e.meta.is_null() ? Json::object() : e.meta;
+        meta.merge_patch(v["set"]);
+        if (meta.dump().size() > 16384)
+          throw Error("limit", "meta is limited to 16 KiB");
+        e.meta = meta;
+      } else if (verb == "remove") {
+        patchScene({{"entities", {{v.get<std::string>(), nullptr}}}});
+      } else if (verb == "spawn") {
+        auto newId = v["id"].get<std::string>();
+        if (entities.contains(newId))
+          throw Error("conflict", "entity " + newId + " already exists; use $n in the id");
+        patchScene({{"entities", {{newId, v["entity"]}}}});
+      } else if (verb == "effect") {
+        auto &e = target();
+        if (!e.effect)
+          throw Error("invalid_field", "not an effect entity");
+        Json fx = e.effect->source;
+        fx["start"] = now;
+        if (v.contains("duration"))
+          fx["end"] = now + v["duration"].get<double>();
+        else
+          fx.erase("end");
+        patchScene({{"entities", {{v["id"].get<std::string>(), {{"effect", fx}}}}}});
+      } else if (verb == "sound") {
+        auto &e = target();
+        if (!e.sound)
+          throw Error("invalid_field", "not a sound entity");
+        Json sound = e.sound->source;
+        sound["start"] = now;
+        if (v.contains("duration"))
+          sound["end"] = now + v["duration"].get<double>();
+        else
+          sound.erase("end");
+        patchScene({{"entities", {{v["id"].get<std::string>(), {{"sound", sound}}}}}});
+      } else if (verb == "clip") {
+        target();
+        Json clip = {{"name", v["name"]}, {"start", now}};
+        for (auto key : {"speed", "loop"})
+          if (v.contains(key))
+            clip[key] = v[key];
+        patchScene(
+            {{"entities", {{v["id"].get<std::string>(), {{"clips", Json::array({clip})}}}}}});
+      } else if (verb == "patch") {
+        patchScene(v);
+      }
+    } catch (const std::exception &error) {
+      errors.push_back(verb + ": " + error.what());
+    }
+  }
+}
+
 Json World::fire() {
   auto events = Json::array();
-  if (triggers.empty())
+  draws = 0;
+  if (triggers.empty() && timers.empty())
     return events;
-  double now = tick / 60.0;
+  auto run = [&](Json record, const Json &actions, const std::string &entity,
+                 const std::string &trigger, int n) {
+    auto errors = Json::array(), logs = Json::array();
+    runActions(actions, entity, trigger, n, errors, logs);
+    touch(); // What the actions changed must be drawn again
+    if (!errors.empty())
+      record["errors"] = errors;
+    if (!logs.empty())
+      record["log"] = logs;
+    events.push_back(record);
+  };
+  // Timers first, in the order they were started; they leave the list before running.
+  std::vector<Timer> due;
+  for (auto it = timers.begin(); it != timers.end();)
+    if (it->at <= tick)
+      due.push_back(std::move(*it)), it = timers.erase(it);
+    else
+      ++it;
+  std::stable_sort(due.begin(), due.end(),
+                   [](const Timer &a, const Timer &b) { return a.at < b.at; });
+  for (const auto &t : due)
+    run({{"trigger", t.trigger}, {"event", "timer"}, {"entity", t.entity}, {"tick", tick}},
+        t.actions, t.entity, t.trigger, t.n);
   std::vector<std::string> names;
   for (const auto &[name, t] : triggers)
     names.push_back(name);
@@ -279,148 +683,83 @@ Json World::fire() {
     if (found == triggers.end())
       continue; // Removed by an earlier action's patch
     auto &t = found->second;
-    std::set<std::string> inside;
-    for (const auto &[id, e] : entities)
-      if (t.accepts(id, e) && t.contains(e.position))
-        inside.insert(id);
     std::vector<std::string> hits;
-    if (!t.action.empty()) { // Input triggers: on a press, for whoever is in the zone
-      if (controls.pressed.contains(t.action)) {
-        if (!t.hasZone)
-          hits.push_back(controls.player);
-        else
-          hits.assign(inside.begin(), inside.end());
+    const std::string subject = controls.player; // Who when/every triggers fire for
+    if (t.every) {
+      if (tick > 0 && tick % t.every == 0)
+        hits.push_back(subject);
+    } else if (!t.when.empty()) {
+      bool now = false;
+      try {
+        now = truthyValue(evaluate(t.when, *this));
+        t.failure.clear();
+      } catch (const std::exception &error) {
+        if (t.failure != error.what()) { // Reported once until it changes or recovers
+          t.failure = error.what();
+          events.push_back({{"trigger", name},
+                            {"event", "error"},
+                            {"entity", subject},
+                            {"tick", tick},
+                            {"errors", {std::string("when: ") + error.what()}}});
+        }
       }
+      if (t.on == 2 ? now : t.on == 1 ? (!now && t.was) : (now && !t.was))
+        hits.push_back(subject);
+      t.was = now;
     } else {
-      const auto &from = t.on == 1 ? t.inside : inside;
-      const auto &other = t.on == 1 ? inside : t.inside;
-      for (const auto &id : from)
-        if (t.on == 2 || !other.contains(id))
-          hits.push_back(id);
+      std::set<std::string> inside;
+      for (const auto &[id, e] : entities)
+        if (t.accepts(id, e) && t.contains(e.position))
+          inside.insert(id);
+      if (!t.action.empty()) { // Input triggers: on a press, for whoever is in the zone
+        if (controls.pressed.contains(t.action)) {
+          if (!t.hasZone)
+            hits.push_back(controls.player);
+          else
+            hits.assign(inside.begin(), inside.end());
+        }
+      } else {
+        const auto &from = t.on == 1 ? t.inside : inside;
+        const auto &other = t.on == 1 ? inside : t.inside;
+        for (const auto &id : from)
+          if (t.on == 2 || !other.contains(id))
+            hits.push_back(id);
+      }
+      t.inside = inside;
     }
-    t.inside = inside;
+    const char *event = t.every             ? "every"
+                        : !t.when.empty()   ? "when"
+                        : !t.action.empty() ? "press"
+                        : t.on == 0         ? "enter"
+                        : t.on == 1         ? "exit"
+                                            : "inside";
     std::vector<std::pair<std::string, int>> runs;
     for (const auto &id : hits) {
       if (t.once && t.fired)
         break;
       if (t.cooldown > 0 && t.last >= 0 && tick - t.last < t.cooldown * 60 - 1e-9)
         continue;
+      if (!t.guard.empty())
+        try {
+          if (!truthyValue(evaluate(
+                  substitute(Json(t.guard), id, name, t.fired + 1).get<std::string>(), *this)))
+            continue;
+        } catch (const std::exception &error) {
+          events.push_back({{"trigger", name},
+                            {"event", event},
+                            {"entity", id},
+                            {"tick", tick},
+                            {"errors", {std::string("if: ") + error.what()}}});
+          continue;
+        }
       t.fired++;
       t.last = tick;
       runs.emplace_back(id, t.fired);
     }
     auto actions = t.actions;
-    const char *event = !t.action.empty() ? "press"
-                        : t.on == 0       ? "enter"
-                        : t.on == 1       ? "exit"
-                                          : "inside";
-    for (const auto &[id, n] : runs) {
-      Json record = {{"trigger", name}, {"event", event}, {"entity", id}, {"tick", tick}};
-      auto errors = Json::array();
-      for (const auto &raw : actions) {
-        const Json action = substitute(raw, id, name, n);
-        const std::string verb = action.begin().key();
-        const Json v = action.begin().value();
-        try {
-          auto target = [&]() -> Entity & {
-            auto it = entities.find(v["id"].get<std::string>());
-            if (it == entities.end())
-              throw Error("not_found", "unknown entity " + v["id"].get<std::string>());
-            return it->second;
-          };
-          auto patchWith = [&](const Json &patch) {
-            auto next = snapshot();
-            next.merge_patch(patch);
-            auto parsed = World::parse(next, folder, this);
-            parsed.tick = tick;
-            auto held = controls.held;
-            auto down = controls.down, pressed = controls.pressed;
-            auto move = controls.move;
-            bool jumping = controls.jumping;
-            *this = std::move(parsed);
-            controls.held = held, controls.down = down, controls.pressed = pressed;
-            controls.move = move, controls.jumping = jumping;
-          };
-          if (verb == "impulse" || verb == "velocity") {
-            auto &e = target();
-            if (e.animated || !e.parent.empty())
-              throw Error("conflict",
-                          "animated and parented entities follow their track or parent");
-            Vec dv{v["velocity"][0].get<float>(), v["velocity"][1].get<float>(),
-                   v["velocity"][2].get<float>()};
-            e.velocity = verb == "impulse" ? e.velocity + dv : dv;
-            e.velocity = {std::clamp(e.velocity.x, -100.f, 100.f),
-                          std::clamp(e.velocity.y, -100.f, 100.f),
-                          std::clamp(e.velocity.z, -100.f, 100.f)};
-          } else if (verb == "color") {
-            target().color = {v["color"][0].get<float>(), v["color"][1].get<float>(),
-                              v["color"][2].get<float>()};
-          } else if (verb == "tag") {
-            auto &e = target();
-            if (v.contains("remove"))
-              std::erase(e.tags, v["remove"].get<std::string>());
-            if (v.contains("add") && std::find(e.tags.begin(), e.tags.end(),
-                                               v["add"].get<std::string>()) == e.tags.end()) {
-              if (e.tags.size() >= 16)
-                throw Error("limit", "at most 16 tags");
-              e.tags.push_back(v["add"].get<std::string>());
-            }
-          } else if (verb == "meta") {
-            auto &e = target();
-            Json meta = e.meta.is_null() ? Json::object() : e.meta;
-            meta.merge_patch(v["set"]);
-            if (meta.dump().size() > 16384)
-              throw Error("limit", "meta is limited to 16 KiB");
-            e.meta = meta;
-          } else if (verb == "remove") {
-            patchWith({{"entities", {{v.get<std::string>(), nullptr}}}});
-          } else if (verb == "spawn") {
-            auto newId = v["id"].get<std::string>();
-            if (entities.contains(newId))
-              throw Error("conflict", "entity " + newId + " already exists; use $n in the id");
-            patchWith({{"entities", {{newId, v["entity"]}}}});
-          } else if (verb == "effect") {
-            auto &e = target();
-            if (!e.effect)
-              throw Error("invalid_field", "not an effect entity");
-            Json fx = e.effect->source;
-            fx["start"] = now;
-            if (v.contains("duration"))
-              fx["end"] = now + v["duration"].get<double>();
-            else
-              fx.erase("end");
-            patchWith({{"entities", {{v["id"].get<std::string>(), {{"effect", fx}}}}}});
-          } else if (verb == "sound") {
-            auto &e = target();
-            if (!e.sound)
-              throw Error("invalid_field", "not a sound entity");
-            Json sound = e.sound->source;
-            sound["start"] = now;
-            if (v.contains("duration"))
-              sound["end"] = now + v["duration"].get<double>();
-            else
-              sound.erase("end");
-            patchWith({{"entities", {{v["id"].get<std::string>(), {{"sound", sound}}}}}});
-          } else if (verb == "clip") {
-            target();
-            Json clip = {{"name", v["name"]}, {"start", now}};
-            for (auto key : {"speed", "loop"})
-              if (v.contains(key))
-                clip[key] = v[key];
-            patchWith(
-                {{"entities", {{v["id"].get<std::string>(), {{"clips", Json::array({clip})}}}}}});
-          } else if (verb == "patch") {
-            patchWith(v);
-          }
-        } catch (const std::exception &error) {
-          errors.push_back(std::string(verb) + ": " + error.what());
-        }
-      }
-      touch(); // What the actions changed must be drawn again
-      if (!errors.empty())
-        record["errors"] = errors;
-      events.push_back(record);
-    }
+    for (const auto &[id, n] : runs)
+      run({{"trigger", name}, {"event", event}, {"entity", id}, {"tick", tick}},
+          substitute(actions, id, name, n), id, name, n);
   }
   resolveParents();
   return events;

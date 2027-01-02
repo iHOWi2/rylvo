@@ -509,7 +509,7 @@ Json Physics::step(World &world, int frames) {
 // change the world between ticks and the physics engine is rebuilt after them), otherwise in one
 // go; Jolt for scenes with bodies, kinematics and tracks otherwise.
 Json advanceWorld(Physics &engine, World &w, int frames) {
-  if (w.triggers.empty() && !w.controls.active()) {
+  if (w.triggers.empty() && w.timers.empty() && !w.controls.active()) {
     if (w.dynamic())
       return engine.step(w, frames);
     w.step(frames);
