@@ -399,7 +399,7 @@ Json Physics::step(World &world, int frames) {
         pq = {bq.GetX(), bq.GetY(), bq.GetZ(), bq.GetW()};
       }
       Quat q = pq * e.localRotation;
-      Vec p = pp + pq.rotate(e.local);
+      Vec p = inWorld(pp + pq.rotate(e.local)); // Clipped exactly as resolveParents does
       paths[id] = p;
       turns[id] = q;
       Quat shown = e.kind == "model" ? q * yawQuat(e.yaw) : q;

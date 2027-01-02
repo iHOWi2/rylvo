@@ -2,7 +2,16 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.18.0 · unreleased
+## 0.18.1 · unreleased
+
+Fixes from the re-check of 0.17.1 (VERIFY-0.17.1-0e10e6c); both findings reproduced first, plus one more of the same kind.
+
+### Fixed
+- `rename` to a name that starts with the old one and a dot (`a` → `a.b`) hung the session when a HUD template used the entity: the replacement searched the text it had just inserted. It is now one pass.
+- The same mistake in trigger placeholders: an entity or trigger id containing `$entity`, `$trigger` or `$n` made the action expand forever. Placeholders are now replaced once, left to right.
+- An attached entity clipped at the world's edge failed with out_of_bounds as soon as any body was in the scene: the physics engine placed it unclipped. Animated poses, attached entities and the physics engine now share one clipping rule.
+
+## 0.18.0
 
 ### Added
 - SVG wherever the engine takes pictures: HUD images, button icons (new `icon`) and material textures. HUD SVGs are rasterized at twice their drawn size, so they stay sharp up to 2160p; material SVGs at 1024 pixels. `tint` recolours HUD images and icons (for example white icon sets). Saving elsewhere rebases icon paths. SVG support comes from nanosvg (zlib license): paths, shapes, fills, strokes, gradients and opacity; no text, filters, masks or CSS.

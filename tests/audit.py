@@ -223,4 +223,32 @@ with tempfile.TemporaryDirectory() as tmp:
                               animation={'entities': {'mover': keys}})) as s:
                 s('step', frames=90)
                 assert s('inspect', id='mover')['position'][0] <= 10000
+    # V01: renaming to a name that starts with the old one (a -> a.b) updates HUD templates once.
+    if section('V01'):
+        scene = dict(base, entities={'a': {'kind': 'box', 'position': [0, 0, 0], 'meta': {'hp': 5}}},
+                     hud={'elements': {'t': {'type': 'text', 'text': '{a.meta.hp} / {a.meta.hp}'}}})
+        with Session(scene) as s:
+            s('rename', id='a', to='a.b')
+            assert s('inspect')['hud']['elements']['t']['text'] == '{a.b.meta.hp} / {a.b.meta.hp}'
+            s('rename', id='a.b', to='a')
+            assert s('inspect')['hud']['elements']['t']['text'] == '{a.meta.hp} / {a.meta.hp}'
+        # Trigger placeholders: an id containing a placeholder is inserted once, not expanded again.
+        tricky = dict(base, entities={'x$entity$n': {'kind': 'box', 'position': [0, 5, 0], 'body': {}, 'scale': .3}},
+                      triggers={'t$trigger': {'zone': {'center': [0, 2, 0], 'radius': 1}, 'once': True,
+                                              'actions': [{'meta': {'id': '$entity', 'set': {'by': '$trigger/$n'}}}]}})
+        with Session(tricky) as s:
+            fired = s('step', frames=60)['triggers']
+            assert fired and 'errors' not in fired[0], fired
+            assert s('inspect', id='x$entity$n')['meta'] == {'by': 't$trigger/1'}
+
+    # V02: an attached entity clipped at the world's edge steps the same with and without physics.
+    if section('V02'):
+        for extra in ({}, {'crate': {'kind': 'box', 'position': [0, 5, 0], 'body': {}}}):
+            with Session(dict(base, entities=dict({'root': {'kind': 'box', 'position': [9999, 0, 0]},
+                                                   'child': {'kind': 'box', 'position': [2, 0, 0], 'parent': 'root'}},
+                                                  **extra))) as s:
+                s('step', frames=1)
+                child = next(e for e in s('query', center=[9999, 0, 0], radius=10)['entities'] if e['id'] == 'child')
+                assert child['position'][0] == 10000, child
+
 print('audit: ok')
