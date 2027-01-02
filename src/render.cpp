@@ -932,6 +932,28 @@ Json Renderer::capture(const World &world, int w, int h, const std::string &file
 #ifndef __ANDROID__
 void Renderer::play(World &world, const std::function<void(World &, int)> &advance) {
   auto *window = context.window;
+  // The scene's game settings: title, window size, icon, fullscreen (F11 toggles).
+  const auto &game = world.game;
+  glfwSetWindowTitle(window, game.title.c_str());
+  glfwSetWindowSize(window, game.width, game.height);
+  if (!game.icon.empty())
+    try {
+      auto icon = loadPicture(world.folder / game.icon, 256);
+      GLFWimage image{icon.width, icon.height, icon.bytes.data()};
+      glfwSetWindowIcon(window, 1, &image);
+    } catch (const std::exception &) { // A missing icon never stops the game
+    }
+  auto fullscreen = [&](bool on) {
+    if (on) {
+      auto *monitor = glfwGetPrimaryMonitor();
+      if (const auto *mode = monitor ? glfwGetVideoMode(monitor) : nullptr)
+        glfwSetWindowMonitor(window, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
+    } else
+      glfwSetWindowMonitor(window, nullptr, 80, 80, game.width, game.height, GLFW_DONT_CARE);
+  };
+  bool isFullscreen = game.fullscreen, f11 = false;
+  if (isFullscreen)
+    fullscreen(true);
   auto down = [&](int k) { return glfwGetKey(window, k) == GLFW_PRESS; };
   double prev = glfwGetTime(), left = 0;
   // With controls, the scene's bindings read the keyboard, mouse and first gamepad; the mouse
@@ -952,6 +974,9 @@ void Renderer::play(World &world, const std::function<void(World &, int)> &advan
   glfwGetCursorPos(window, &mouseX, &mouseY);
   while (!glfwWindowShouldClose(window) && !down(GLFW_KEY_ESCAPE)) {
     glfwPollEvents();
+    if (down(GLFW_KEY_F11) && !f11)
+      fullscreen(isFullscreen = !isFullscreen);
+    f11 = down(GLFW_KEY_F11);
     double now = glfwGetTime();
     float dt = float(std::min(.1, now - prev));
     prev = now;

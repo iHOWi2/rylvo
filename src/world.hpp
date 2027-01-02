@@ -100,6 +100,19 @@ struct Controls {
   float value(const std::string &action) const; // With the dead zone applied
   Quat facing() const;                          // Rotation for the player's heading
 };
+// How a scene ships as a game: window, title, identity (used by rylvo build and play).
+struct Game {
+  Json source; // The validated "game" object (null: none)
+  std::string title = "Rylvo", id, version = "1.0.0", icon, orientation = "landscape";
+  int width = 1280, height = 720;
+  bool fullscreen = false;
+  bool active() const { return !source.is_null(); }
+};
+struct World;
+Game parseGame(const Json &j);
+// Every file the scene needs (models and their buffers, materials, sounds, skies, LUTs, HUD
+// images and fonts, files named by triggers, the game icon, credits), relative to its folder.
+Json sceneFiles(const World &world);
 // HUD look: colours (RGBA), border, corner radius, shadow, text outline and font.
 struct HudStyle {
   std::array<float, 4> text{1, 1, 1, 1}, accent{.3f, .7f, 1, 1}, background{0, 0, 0, .4f},
@@ -318,6 +331,7 @@ struct World {
   uint64_t revision = 0;
   void touch();
   Hud hud = {};
+  Game game = {};
   // Reads the held inputs for one tick: looking, movement intent, fly camera, presses.
   void controlTick();
   // Puts the camera where the control scheme wants it (called by animate).

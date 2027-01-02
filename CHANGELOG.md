@@ -2,7 +2,18 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.18.1 · unreleased
+## 0.19.0 · unreleased
+
+### Added
+- `rylvo build scene.json out [--zip] [--force] [--name] [--runtime]`: packages a scene as a game folder (and a deterministic ZIP) with the runtime named after the game, the scene, every file it uses, the licenses and asset credits. Assembled beside the destination and moved in when complete; missing files or files outside the scene folder stop it first.
+- A built runtime started without arguments plays `game/scene.json` beside it.
+- Scene field `game`: title, id, version, window size, fullscreen, icon (PNG/JPEG/SVG), orientation. `rylvo play` uses the title, size, icon and fullscreen; F11 toggles fullscreen.
+- `files` op: every file the scene uses, with sizes, what uses it, and missing files.
+- licenses/THIRD-PARTY.md; licenses are copied into the build tree and installs.
+- Release workflow: tagged versions publish Linux and Windows runtimes.
+- docs/build.md, skill rylvo-build, tests/build.py.
+
+## 0.18.1
 
 Fixes from the re-check of 0.17.1 (VERIFY-0.17.1-0e10e6c); both findings reproduced first, plus one more of the same kind.
 

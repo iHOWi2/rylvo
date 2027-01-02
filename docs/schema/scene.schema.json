@@ -1359,6 +1359,56 @@
       "minimum": 20,
       "type": "number"
     },
+    "game": {
+      "additionalProperties": false,
+      "description": "How the scene ships as a game (rylvo build) and opens in rylvo play: window title and size, fullscreen, icon, identity and version (Android package id and version), screen orientation on phones.",
+      "properties": {
+        "fullscreen": {
+          "default": false,
+          "type": "boolean"
+        },
+        "icon": {
+          "description": "PNG, JPEG or SVG window and app icon",
+          "type": "string"
+        },
+        "id": {
+          "description": "Reverse domain, e.g. com.example.mygame (Android package name)",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$",
+          "type": "string"
+        },
+        "orientation": {
+          "default": "landscape",
+          "enum": [
+            "landscape",
+            "portrait",
+            "any"
+          ]
+        },
+        "title": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "version": {
+          "default": "1.0.0",
+          "pattern": "^[0-9]+(\\.[0-9]+){0,3}$",
+          "type": "string"
+        },
+        "window": {
+          "default": [
+            1280,
+            720
+          ],
+          "items": {
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "grade": {
       "additionalProperties": false,
       "description": "Colour grading and lens effects on every rendered and recorded frame (not on look/pick, which see the scene itself). Values can be keyed in animation.environment under \"grade\".",
