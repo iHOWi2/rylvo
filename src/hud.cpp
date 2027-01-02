@@ -606,6 +606,7 @@ std::optional<HudTouch> touchHud(const World &world, int width, int height, floa
         dx /= length, dy /= length;
       t = {it->element->actionX, it->element->actionY, dx, -dy, true};
     }
+    t.cx = cx, t.cy = cy, t.radius = r;
     return t;
   }
   return std::nullopt;

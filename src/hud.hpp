@@ -40,8 +40,9 @@ std::string resolveText(const World &world, const std::string &text);
 // The action under a point (buttons) or the joystick there, with its deflection.
 struct HudTouch {
   std::string action, actionY;
-  float x = 0, y = 0;
+  float x = 0, y = 0; // Stick deflection -1..1 (y up)
   bool stick = false;
+  float cx = 0, cy = 0, radius = 1; // Centre and radius of the element, in pixels
 };
 std::optional<HudTouch> touchHud(const World &world, int width, int height, float x, float y);
 } // namespace rylvo

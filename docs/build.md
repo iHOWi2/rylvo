@@ -1,4 +1,4 @@
-# Building games · Rylvo 0.19
+# Building games · Rylvo 0.20
 
 `rylvo build` turns a scene into a game you can hand to someone: a folder (and optionally a ZIP) with the runtime, the scene, every file it uses, the licenses and the asset credits. Double-click (Windows) or start (Linux) the executable inside and the scene plays in a window with its controls, HUD and sound.
 
@@ -37,11 +37,28 @@ The `files` op lists every file the scene uses and what uses it: models (with th
 | `--force` | Replace an existing destination |
 | `--name NAME` | Executable and archive name |
 | `--runtime FILE` | Ship another runtime, e.g. `rylvo.exe` from the Windows release to build a Windows game on Linux |
-| `--target desktop` | The default; `android` follows in the next version |
+| `--target android` | An APK instead (below) |
+| `--unsigned`, `--keystore FILE`, `--alias NAME` | Android signing |
+
+## Android (APK)
+
+```sh
+rylvo build mygame/scene.json dist --target android --runtime rylvo-android-runtime.zip
+```
+
+This writes `dist/My-Game.apk`: an Android app (Android 8 / API 26 or newer, OpenGL ES 3) with the engine for arm64 phones and x86_64 emulators, the scene and every file it uses, the licenses, and a manifest written by Rylvo (package `game.id`, version `game.version` as name and code — 1.2.3 becomes 10203 —, label `game.title`, screen orientation `game.orientation`). `game.id` is required; each game needs its own.
+
+- **Runtime:** `rylvo-android-runtime.zip` of the same Rylvo version (release page, or the CI artifact), or a folder with `lib/<abi>/librylvo.so`.
+- **Signing:** with apksigner from the Android SDK build-tools (`ANDROID_HOME`) or Termux (`pkg install apksigner openjdk-17`). Without options a debug key is made once in `~/.android/debug.keystore`; for a store release pass `--keystore my.jks --alias key` with the password in `RYLVO_KEYSTORE_PASSWORD`. `--unsigned` leaves signing to you.
+- **Install:** `adb install dist/My-Game.apk`, or copy the APK to the phone and open it.
+
+On the phone the game fills the screen and keeps it on. Fingers press HUD buttons and drag joysticks; a finger elsewhere looks around in first- and third-person schemes. Game controllers and keyboards use the scene's bindings. Back quits. Sound plays. The first start unpacks the game into the app's private storage (again only after an update).
+
+Not yet: a custom launcher icon (Android's default is used), Google Play bundles (AAB).
 
 ## Runtimes
 
-Tagged versions publish `rylvo-linux-x86_64.tar.gz` and `rylvo-windows-x86_64.zip` on the GitHub releases page. A game for the platform you build on needs nothing else; for the other one, pass its executable with `--runtime`. The Windows runtime needs the Microsoft Visual C++ runtime, which most Windows PCs already have. Linux builds run where the build machine's C++ library version or newer is present.
+Tagged versions publish `rylvo-linux-x86_64.tar.gz`, `rylvo-windows-x86_64.zip` and `rylvo-android-runtime.zip` on the GitHub releases page. A game for the platform you build on needs nothing else; for the other one, pass its executable with `--runtime`. The Windows runtime needs the Microsoft Visual C++ runtime, which most Windows PCs already have. Linux builds run where the build machine's C++ library version or newer is present.
 
 ## Licenses
 

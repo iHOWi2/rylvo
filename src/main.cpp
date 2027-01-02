@@ -774,38 +774,7 @@ struct Session {
   // With triggers, time moves one tick at a time so zones are checked every tick; actions
   // change the world between ticks and the physics engine is rebuilt after them.
   static Json advance(Physics &engine, World &w, int frames) {
-    if (w.triggers.empty() && !w.controls.active()) {
-      if (w.dynamic())
-        return engine.step(w, frames);
-      w.step(frames);
-      return Json::object();
-    }
-    if (frames < 0 || frames > 36000 || w.tick > 100000000 - frames)
-      throw Error("limit", "tick limit exceeded (at most 100000000)");
-    auto contacts = Json::array(), fired = Json::array();
-    size_t contactsTotal = 0, firedTotal = 0;
-    for (int n = 0; n < frames; n++) {
-      w.controlTick(); // Held inputs drive this tick
-      if (w.dynamic()) {
-        auto events = engine.step(w, 1);
-        contactsTotal += events["contacts_total"].get<size_t>();
-        for (auto &c : events["contacts"])
-          if (contacts.size() < 256)
-            contacts.push_back(c);
-      } else
-        w.step(1);
-      auto events = w.fire();
-      if (!events.empty())
-        engine.invalidate();
-      firedTotal += events.size();
-      for (auto &e : events)
-        if (fired.size() < 256)
-          fired.push_back(e);
-    }
-    Json out = {{"triggers", fired}, {"triggers_total", firedTotal}};
-    if (w.dynamic() || contactsTotal)
-      out.update({{"contacts", contacts}, {"contacts_total", contactsTotal}});
-    return out;
+    return advanceWorld(engine, w, frames);
   }
   // A procedural shape seeded by its id would change under a new id; pin the seed.
   void keepShape(Json &entity, const std::string &id) const {
@@ -1639,8 +1608,20 @@ int main(int argc, char **argv) try {
         options.name = value();
       else if (flag == "--target")
         options.target = value();
+      else if (flag == "--unsigned")
+        options.unsign = true;
+      else if (flag == "--keystore")
+        options.keystore = value();
+      else if (flag == "--alias")
+        options.alias = value();
       else
         invalid("unknown option " + flag);
+    }
+    if (!options.keystore.empty()) { // The password never goes on the command line
+      auto *password = std::getenv("RYLVO_KEYSTORE_PASSWORD");
+      if (!password)
+        invalid("--keystore: set RYLVO_KEYSTORE_PASSWORD to the keystore password");
+      options.password = password;
     }
     auto world = World::parse(load(argv[2]), fs::absolute(argv[2]).parent_path());
     if (options.name.empty() && !world.game.active()) // No game settings: name it after the file

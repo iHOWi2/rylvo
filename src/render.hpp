@@ -116,6 +116,9 @@ public:
 #ifndef __ANDROID__
   void play(World &world, const std::function<void(World &, int)> &advance);
 #endif
+  // Draws a frame and copies it to the window's framebuffer (0) at w x h.
+  void present(const World &world, int w, int h);
+  Context &gl() { return context; }
 };
 // Conservative view test for a box (flip mirrors it across the water). Returns false when
 // the box is surely off screen; depth is the distance of its centre along the view.

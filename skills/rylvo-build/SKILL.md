@@ -1,6 +1,6 @@
 ---
 name: rylvo-build
-description: Package a Rylvo scene as a game for Windows or Linux - game settings (title, window, fullscreen, icon, id, version), the files op to see what ships, rylvo build with --zip, --runtime for other platforms, licenses and credits. Use when the user wants a playable build to share.
+description: Package a Rylvo scene as a game for Windows, Linux or Android (APK) - game settings (title, window, fullscreen, icon, id, version), the files op to see what ships, rylvo build with --zip, --runtime for other platforms, licenses and credits. Use when the user wants a playable build to share.
 ---
 
 # Building a game
@@ -12,3 +12,6 @@ description: Package a Rylvo scene as a game for Windows or Linux - game setting
 5. Other platform: download the runtime from the GitHub release and pass `--runtime rylvo.exe`.
 
 Notes: controls, HUD, sound and triggers all work in the build. CC-BY assets need credits shown to players; the CREDITS.md files are shipped. The ZIP is deterministic.
+
+## Android
+`rylvo build scene.json dist --target android --runtime rylvo-android-runtime.zip` (needs `game.id`; apksigner from the Android SDK or Termux signs with a debug key, `--keystore` for releases). Give touch games HUD joysticks and buttons (see examples/mobile.json); a finger elsewhere looks around.

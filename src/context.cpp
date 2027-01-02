@@ -1,5 +1,6 @@
 #ifdef __ANDROID__
 #include <EGL/egl.h>
+#include <android/native_window.h>
 #endif
 #define GLAD_GL_IMPLEMENTATION
 #include "context.hpp"
@@ -11,9 +12,14 @@
 
 namespace rylvo {
 namespace {
-// Use the Android driver even when Termux also has a Mesa installation.
+// Use the Android driver even when Termux also has a Mesa installation. Apps load the public
+// libraries by name from their own linker namespace.
 void *library(const char *name) {
+#ifdef RYLVO_ANDROID_APP
+  const std::string path = name;
+#else
   const auto path = std::string(sizeof(void *) == 8 ? "/system/lib64/" : "/system/lib/") + name;
+#endif
   void *lib = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
   if (!lib)
     throw std::runtime_error(dlerror());
@@ -29,15 +35,18 @@ template <class T> T symbol(void *lib, const char *name) {
 void *egl, *gles;
 EGLDisplay display;
 EGLContext context;
-EGLSurface surface;
+EGLSurface surface, windowSurface = EGL_NO_SURFACE;
+EGLConfig chosen{};
 } // namespace
 
 void (*Context::multisampleTexture)(GLenum, GLenum, GLenum, GLuint, GLint, GLsizei) = nullptr;
 void (*Context::multisampleStorage)(GLenum, GLsizei, GLenum, GLsizei, GLsizei) = nullptr;
 void (*Context::invalidate)(GLenum, GLsizei, const GLenum *) = nullptr;
 Context::Context(bool visible) {
+#ifndef RYLVO_ANDROID_APP
   if (visible)
     throw std::runtime_error("use render or serve for headless Termux");
+#endif
   egl = library("libEGL.so");
   gles = library("libGLESv3.so");
   display = EGL(GetDisplay)(EGL_DEFAULT_DISPLAY);
@@ -46,7 +55,7 @@ Context::Context(bool visible) {
   EGLint count = 0;
   EGLConfig config{};
   const EGLint attrs[] = {EGL_SURFACE_TYPE,
-                          EGL_PBUFFER_BIT,
+                          visible ? EGL_PBUFFER_BIT | EGL_WINDOW_BIT : EGL_PBUFFER_BIT,
                           EGL_RENDERABLE_TYPE,
                           EGL_OPENGL_ES3_BIT,
                           EGL_RED_SIZE,
@@ -58,6 +67,7 @@ Context::Context(bool visible) {
                           EGL_NONE};
   if (!EGL(ChooseConfig)(display, attrs, &config, 1, &count) || !count)
     throw std::runtime_error("no EGL ES3 config");
+  chosen = config;
   const EGLint size[] = {EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE};
   const EGLint version[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
   surface = EGL(CreatePbufferSurface)(display, config, size);
@@ -84,7 +94,47 @@ Context::Context(bool visible) {
     }
   }
 }
+bool Context::attach(ANativeWindow *window) {
+  detach();
+  EGLint format = 0;
+  EGL(GetConfigAttrib)(display, chosen, EGL_NATIVE_VISUAL_ID, &format);
+  ANativeWindow_setBuffersGeometry(window, 0, 0, format);
+  windowSurface = EGL(CreateWindowSurface)(display, chosen, window, nullptr);
+  if (windowSurface == EGL_NO_SURFACE)
+    return false;
+  if (!EGL(MakeCurrent)(display, windowSurface, windowSurface, context)) {
+    EGL(DestroySurface)(display, windowSurface);
+    windowSurface = EGL_NO_SURFACE;
+    EGL(MakeCurrent)(display, surface, surface, context);
+    return false;
+  }
+  EGL(SwapInterval)(display, 1);
+  return true;
+}
+void Context::detach() {
+  if (windowSurface == EGL_NO_SURFACE)
+    return;
+  EGL(MakeCurrent)(display, surface, surface, context);
+  EGL(DestroySurface)(display, windowSurface);
+  windowSurface = EGL_NO_SURFACE;
+}
+bool Context::present() {
+  return windowSurface != EGL_NO_SURFACE && EGL(SwapBuffers)(display, windowSurface);
+}
+int Context::width() const {
+  EGLint w = 0;
+  if (windowSurface != EGL_NO_SURFACE)
+    EGL(QuerySurface)(display, windowSurface, EGL_WIDTH, &w);
+  return w;
+}
+int Context::height() const {
+  EGLint h = 0;
+  if (windowSurface != EGL_NO_SURFACE)
+    EGL(QuerySurface)(display, windowSurface, EGL_HEIGHT, &h);
+  return h;
+}
 Context::~Context() {
+  detach();
   EGL(MakeCurrent)(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
   EGL(DestroySurface)(display, surface);
   EGL(DestroyContext)(display, context);
