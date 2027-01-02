@@ -96,8 +96,10 @@ struct HudStyle {
   std::string font = "body"; // body, display or a font file
 };
 struct HudElement {
-  std::string name, type, text, label, value, action, actionX, actionY, file, visible,
+  std::string name, type, text, label, value, action, actionX, actionY, file, visible, icon,
       align = "left", shape = "cross";
+  std::string imageKey, iconKey;         // Entries in Hud::images (SVGs per drawn size)
+  std::array<float, 4> tint{1, 1, 1, 1}; // Multiplies image and icon colours
   int anchor = 0, layer = 0;
   float offsetX = 0, offsetY = 0, width = 0, height = 0, size = 36, max = 100, opacity = 1;
   bool panel = false;

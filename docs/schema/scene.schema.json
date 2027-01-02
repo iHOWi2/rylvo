@@ -412,7 +412,7 @@
               "additionalProperties": false,
               "properties": {
                 "albedo": {
-                  "description": "Base color PNG/JPEG",
+                  "description": "Base color PNG, JPEG or SVG (SVG rasterized at 1024 px)",
                   "type": "string"
                 },
                 "arm": {
@@ -1615,7 +1615,7 @@
                 "type": "number"
               },
               "file": {
-                "description": "Image: PNG or JPEG",
+                "description": "Image: PNG, JPEG or SVG (SVG is drawn sharp at its size)",
                 "type": "string"
               },
               "fill": {
@@ -1637,6 +1637,10 @@
                 "maximum": 8000,
                 "minimum": 0,
                 "type": "number"
+              },
+              "icon": {
+                "description": "Button icon: PNG, JPEG or SVG, drawn inside the button instead of the label",
+                "type": "string"
               },
               "label": {
                 "description": "Text on a bar or button ({templates} allowed)",
@@ -1718,6 +1722,17 @@
                 "type": "string"
               },
               "text_color": {
+                "items": {
+                  "maximum": 1,
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "maxItems": 4,
+                "minItems": 3,
+                "type": "array"
+              },
+              "tint": {
+                "description": "Multiplies the colours of an image or icon (recolour white SVG icons)",
                 "items": {
                   "maximum": 1,
                   "minimum": 0,

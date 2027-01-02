@@ -973,7 +973,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "albedo": {
-                      "description": "Base color PNG/JPEG",
+                      "description": "Base color PNG, JPEG or SVG (SVG rasterized at 1024 px)",
                       "type": "string"
                     },
                     "arm": {

@@ -1056,6 +1056,8 @@ Json World::snapshot(const fs::path &output) const {
         for (auto &[name, e] : h["elements"].items()) {
           if (e.contains("file"))
             move(e["file"]);
+          if (e.contains("icon"))
+            move(e["icon"]);
           if (e.contains("font"))
             move(e["font"]);
         }

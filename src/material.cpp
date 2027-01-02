@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <cmath>
 #include <fstream>
+#include <nanosvg.h>
+#include <nanosvgrast.h>
 #include <stb_image.h>
 
 namespace rylvo {
@@ -156,11 +158,46 @@ void checkFields(const Json &m, const std::string &path, bool allowFile) {
                   "metallic_map, color, roughness, metallic, normal_strength or tiling");
   }
 }
-Pixels loadImage(const fs::path &file, size_t &texels) {
+bool looksLikeSvg(const fs::path &file, const std::vector<uint8_t> &data) {
+  auto extension = file.extension().string();
+  std::transform(extension.begin(), extension.end(), extension.begin(),
+                 [](unsigned char c) { return char(std::tolower(c)); });
+  if (extension == ".svg")
+    return true;
+  std::string head(data.begin(), data.begin() + long(std::min<size_t>(data.size(), 1024)));
+  return head.find("<svg") != std::string::npos;
+}
+Pixels rasterSvg(const fs::path &file, const std::vector<uint8_t> &data, int longSide) {
+  std::string text(data.begin(), data.end()); // nanosvg parses in place
+  NSVGimage *image = nsvgParse(text.data(), "px", 96.f);
+  if (!image || image->width <= 0 || image->height <= 0 || !image->shapes) {
+    if (image)
+      nsvgDelete(image);
+    throw Error("asset_error", file.string() + ": not an SVG image with a size (width/height or "
+                                               "viewBox) and shapes");
+  }
+  float scale = float(std::clamp(longSide, 1, 4096)) / std::max(image->width, image->height);
+  int w = std::clamp(int(std::lround(image->width * scale)), 1, 4096);
+  int h = std::clamp(int(std::lround(image->height * scale)), 1, 4096);
+  Pixels out(w, h);
+  std::fill(out.bytes.begin(), out.bytes.end(), 0);
+  NSVGrasterizer *raster = nsvgCreateRasterizer();
+  nsvgRasterize(raster, image, 0, 0, scale, out.bytes.data(), w, h, w * 4);
+  nsvgDeleteRasterizer(raster);
+  nsvgDelete(image);
+  return out;
+}
+Pixels loadImage(const fs::path &file, size_t &texels, int longSide = 1024) {
   auto data = readAll(file, 64u << 20);
+  if (looksLikeSvg(file, data)) { // Vector art: drawn at the size it is used
+    auto image = rasterSvg(file, data, longSide);
+    if ((texels += size_t(image.width) * size_t(image.height)) > (32u << 20))
+      throw Error("limit", file.string() + ": material textures are limited to 32 million pixels");
+    return image;
+  }
   int w, h;
   if (!stbi_info_from_memory(data.data(), int(data.size()), &w, &h, nullptr) || w <= 0 || h <= 0)
-    throw Error("asset_error", file.string() + ": expected a PNG or JPEG image");
+    throw Error("asset_error", file.string() + ": expected a PNG, JPEG or SVG image");
   if (w > 4096 || h > 4096 || (texels += size_t(w) * h) > (32u << 20))
     throw Error("limit", file.string() + ": material textures are limited to 4096x4096 and 32 "
                                          "million pixels in total");
@@ -174,9 +211,17 @@ Pixels loadImage(const fs::path &file, size_t &texels) {
 }
 } // namespace
 
-Pixels loadPicture(const fs::path &file) {
+Pixels loadPicture(const fs::path &file, int longSide) {
   size_t texels = 0;
-  return loadImage(file, texels);
+  return loadImage(file, texels, longSide);
+}
+
+bool svgFile(const fs::path &file) {
+  std::ifstream in(confine(file), std::ios::binary);
+  std::vector<uint8_t> head(1024);
+  in.read(reinterpret_cast<char *>(head.data()), std::streamsize(head.size()));
+  head.resize(size_t(in.gcount()));
+  return looksLikeSvg(file, head);
 }
 
 void checkMaterial(const Json &material, const std::string &path) {
