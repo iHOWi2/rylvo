@@ -252,6 +252,26 @@ Json DevServer::handle(const Json &cmd, World &world, Physics &physics, int widt
     heldUntil = world.tick + integer(cmd.value("frames", Json(1)), 1, 36000, "frames");
     return {{"held", actions}, {"until", heldUntil}};
   }
+  if (op == "tap") { // A finger on this screen's HUD: the button or stick there is held
+    auto at = [&](const char *key, int size) {
+      const auto &v = cmd.at(key);
+      if (!v.is_number() || v < 0 || v > size)
+        throw Error("invalid_field", std::string(key) + ": expected pixels on the screen (0 to " +
+                                         std::to_string(size) + ")");
+      return v.get<float>();
+    };
+    auto touch = touchHud(world, width, height, at("x", width), at("y", height));
+    if (!touch)
+      return {{"hit", nullptr}};
+    held.clear();
+    if (touch->stick)
+      held[touch->action] = touch->x, held[touch->actionY] = touch->y;
+    else
+      held[touch->action] = 1;
+    heldFrom = world.tick;
+    heldUntil = world.tick + integer(cmd.value("frames", Json(1)), 1, 36000, "frames");
+    return {{"hit", held}, {"until", heldUntil}};
+  }
   if (op == "patch") { // Live edit: merged into the running scene
     const auto &data = cmd.at("data");
     if (!data.is_object())
@@ -277,7 +297,7 @@ Json DevServer::handle(const Json &cmd, World &world, Physics &physics, int widt
   }
   throw Error("unknown_op", "unknown op '" + op +
                                 "'; expected one of status, inspect, eval, hud, events, pause, "
-                                "resume, step, input, patch, restart");
+                                "resume, step, input, tap, patch, restart");
 }
 
 int deviceCommand(int argc, char **argv) {

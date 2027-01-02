@@ -2068,6 +2068,53 @@
       "additionalProperties": false,
       "properties": {
         "op": {
+          "const": "tap"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "frames": {
+          "description": "Ticks to hold (1)",
+          "maximum": 36000,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "height": {
+          "description": "Frame height",
+          "maximum": 8192,
+          "minimum": 16,
+          "type": "integer"
+        },
+        "width": {
+          "description": "Frame width (as for the hud op)",
+          "maximum": 8192,
+          "minimum": 16,
+          "type": "integer"
+        },
+        "x": {
+          "description": "Pixels from the left of a frame of the given size",
+          "minimum": 0,
+          "type": "number"
+        },
+        "y": {
+          "description": "Pixels from the top",
+          "minimum": 0,
+          "type": "number"
+        }
+      },
+      "required": [
+        "op",
+        "x",
+        "y"
+      ],
+      "type": "object",
+      "title": "tap",
+      "description": "Touches the HUD at a point, like a finger: the button under it (round, or the rectangle of a wider one) or the joystick there (deflected toward the point) is held for frames ticks, which then run as with input. Returns what was hit (null: nothing there) and the input result. Use it to test menus and on-screen controls."
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
           "const": "undo"
         },
         "tag": {

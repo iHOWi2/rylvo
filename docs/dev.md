@@ -36,6 +36,7 @@ For a phone it runs `adb forward tcp:7878 localabstract:rylvo-dev` first (`--por
 | `pause`, `resume` | | Stops or restarts time; the picture and the channel keep going |
 | `step` | `frames` (1) | While paused: advances exactly that many ticks, with the events they fired |
 | `input` | `actions`, `frames` (1) | Holds actions (`{"jump": 1}`, axes -1 to 1) for that many ticks, as if pressed on the device. A new scene (restart, goto, load_game) lets go |
+| `tap` | `x`, `y`, `frames` (1) | Touches this screen's HUD at a point: the button or stick there is held (returns `hit`, null for nothing) |
 | `patch` | `data` | JSON Merge Patch of the running scene (move things, change variables, add triggers) |
 | `restart` | | The scene from its file again |
 

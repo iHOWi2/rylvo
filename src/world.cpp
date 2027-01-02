@@ -877,10 +877,9 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
     parseTriggers(*triggers, w);
   if (auto timers = optional(j, "timers"))
     parseTimers(*timers, w);
-  if (auto controls = optional(j, "controls")) {
-    w.controls = parseControls(*controls, w);
-    // An edit is not a new game: inputs held, presses and momentum carry over (momentum only
-    // while the scheme and player stay the same).
+  // An edit is not a new game: inputs held, presses and momentum carry over (momentum only
+  // while the scheme and player stay the same).
+  auto carryControls = [&] {
     if (cache && cache->controls.active()) {
       const auto &o = cache->controls;
       auto &c = w.controls;
@@ -891,11 +890,24 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
       else
         c.move = {}, c.vehicleSpeed = 0;
     }
+  };
+  if (auto controls = optional(j, "controls")) {
+    w.controls = parseControls(*controls, w);
+    carryControls();
   }
   if (auto game = optional(j, "game"))
     w.game = parseGame(*game);
   if (auto hud = optional(j, "hud"))
     w.hud = parseHud(*hud, folder, cache ? &cache->hud : nullptr);
+  // HUD buttons and sticks work in any scene: without controls, the scene acts as if it had
+  // {"scheme": "none"} (a menu or title screen), which is not saved.
+  if (!w.controls.active() &&
+      std::any_of(w.hud.elements.begin(), w.hud.elements.end(),
+                  [](const HudElement &e) { return e.type == "button" || e.type == "joystick"; })) {
+    w.controls = parseControls(Json{{"scheme", "none"}}, w);
+    w.controls.implied = true;
+    carryControls();
+  }
   if (auto grade = optional(j, "grade"))
     w.grade = parseGrade(*grade, folder, cache ? &cache->grade : nullptr);
   if (auto sky = optional(j, "sky")) {
@@ -1132,7 +1144,7 @@ Json World::snapshot(const fs::path &output) const {
     scene["triggers"] = triggerSnapshot(*this);
   if (!timers.empty())
     scene["timers"] = timerSnapshot(*this);
-  if (controls.active())
+  if (controls.active() && !controls.implied)
     scene["controls"] = controlsSnapshot(controls);
   if (game.active()) {
     scene["game"] = game.source;

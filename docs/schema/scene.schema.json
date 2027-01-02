@@ -2167,10 +2167,16 @@
                 "type": "string"
               },
               "align": {
+                "description": "Text: left, center or right. Containers: how elements sit across (start, center, end, or stretch to the container; left/top and right/bottom also work)",
                 "enum": [
                   "left",
                   "center",
-                  "right"
+                  "right",
+                  "start",
+                  "end",
+                  "top",
+                  "bottom",
+                  "stretch"
                 ]
               },
               "anchor": {
@@ -2212,6 +2218,12 @@
                 "minimum": 0,
                 "type": "number"
               },
+              "columns": {
+                "description": "grid: elements per row (2)",
+                "maximum": 32,
+                "minimum": 1,
+                "type": "integer"
+              },
               "file": {
                 "description": "Image: PNG, JPEG or SVG (SVG is drawn sharp at its size)",
                 "type": "string"
@@ -2231,6 +2243,12 @@
                 "description": "body (Rubik), display (Russo One) or a .ttf/.otf path",
                 "type": "string"
               },
+              "gap": {
+                "description": "Containers: space between elements (12)",
+                "maximum": 2000,
+                "minimum": 0,
+                "type": "number"
+              },
               "height": {
                 "maximum": 8000,
                 "minimum": 0,
@@ -2238,6 +2256,10 @@
               },
               "icon": {
                 "description": "Button icon: PNG, JPEG or SVG, drawn inside the button instead of the label",
+                "type": "string"
+              },
+              "in": {
+                "description": "The container (a row, column or grid element) this element sits in; it is then placed by the container (no anchor; offset nudges it). Hiding a container hides everything in it.",
                 "type": "string"
               },
               "label": {
@@ -2271,6 +2293,10 @@
                 "minimum": 0,
                 "type": "number"
               },
+              "order": {
+                "description": "Place among the elements of its container (smaller first, then by name)",
+                "type": "number"
+              },
               "outline": {
                 "description": "Text outline thickness",
                 "maximum": 0.3,
@@ -2286,6 +2312,12 @@
                 "maxItems": 4,
                 "minItems": 3,
                 "type": "array"
+              },
+              "padding": {
+                "description": "Containers: space inside the edge (0; 16 with panel)",
+                "maximum": 2000,
+                "minimum": 0,
+                "type": "number"
               },
               "panel": {
                 "description": "Text on a panel",
@@ -2341,6 +2373,7 @@
                 "type": "array"
               },
               "type": {
+                "description": "Containers (row, column, grid) place the elements whose \"in\" names them.",
                 "enum": [
                   "text",
                   "bar",
@@ -2348,7 +2381,10 @@
                   "panel",
                   "button",
                   "joystick",
-                  "crosshair"
+                  "crosshair",
+                  "row",
+                  "column",
+                  "grid"
                 ]
               },
               "value": {

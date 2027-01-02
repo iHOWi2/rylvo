@@ -93,6 +93,7 @@ const std::map<std::string, std::vector<std::string>> &operations() {
       {"eval", {"expr"}},
       {"listen", {"file", "id", "seconds", "spectrogram", "save"}},
       {"input", {"actions", "frames", "look", "sequence", "hold"}},
+      {"tap", {"x", "y", "width", "height", "frames"}},
       {"raycast", {"origin", "direction", "range", "water", "ignore"}},
       {"pick", {"x", "y", "width", "height"}},
       {"project", {"points", "width", "height"}},
@@ -427,8 +428,13 @@ struct Session {
       if (!actions.is_object())
         invalid(where + ".actions: expected an object of action values");
       for (const auto &[action, value] : actions.items()) {
-        if (!world.controls.bindings.contains(action) && action != "move_x" && action != "move_y" &&
-            action != "look_x" && action != "look_y")
+        // Bound actions, the stick axes, and actions of HUD buttons and joysticks (often unbound)
+        bool onHud = std::any_of(
+            world.hud.elements.begin(), world.hud.elements.end(), [&](const HudElement &e) {
+              return e.action == action || e.actionX == action || e.actionY == action;
+            });
+        if (!world.controls.bindings.contains(action) && !onHud && action != "move_x" &&
+            action != "move_y" && action != "look_x" && action != "look_y")
           invalid(where + ".actions." + action +
                   ": not an action of the controls (bind it in "
                   "controls.bindings)");
@@ -801,7 +807,7 @@ struct Session {
   static bool mutating(const std::string &op) {
     static const std::set<std::string> ops = {"patch",     "place",  "step",  "reload",
                                               "restore",   "record", "batch", "remove",
-                                              "duplicate", "rename", "input"};
+                                              "duplicate", "rename", "input", "tap"};
     return ops.contains(op);
   }
   static std::string label(const Json &cmd) {
@@ -1236,6 +1242,30 @@ struct Session {
       return listen(cmd);
     if (op == "input")
       return input(cmd);
+    if (op == "tap") { // A finger on the HUD: whatever button or stick is there is pressed
+      auto [w, h] = frameSize(cmd);
+      auto coordinate = [&](const char *key, int size) {
+        const auto &v = field(cmd, key);
+        if (!v.is_number() || v < 0 || v > size)
+          invalid(std::string(key) + ": expected pixels within the frame (0 to " +
+                  std::to_string(size) + ")");
+        return v.get<float>();
+      };
+      float x = coordinate("x", w), y = coordinate("y", h);
+      auto touch = touchHud(world, w, h, x, y);
+      if (!touch)
+        return {{"hit", nullptr}, {"tick", world.tick}};
+      Json actions = Json::object();
+      if (touch->stick)
+        actions[touch->action] = touch->x, actions[touch->actionY] = touch->y;
+      else
+        actions[touch->action] = 1;
+      Json press = {
+          {"op", "input"}, {"actions", actions}, {"frames", cmd.value("frames", Json(1))}};
+      auto result = input(press);
+      result["hit"] = actions;
+      return result;
+    }
     if (op == "eval") { // An expression as the game logic sees it now
       auto expr = text(cmd, "expr");
       return {{"value", evaluate(expr, world)}};
