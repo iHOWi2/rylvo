@@ -196,6 +196,23 @@
       "additionalProperties": false,
       "properties": {
         "op": {
+          "const": "files"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        }
+      },
+      "type": "object",
+      "title": "files",
+      "description": "Every file the scene uses (models with their buffers and textures, materials, sounds, skies, LUTs, HUD images and fonts, files named by triggers, the game icon, credits) with sizes and what uses each, plus missing ones: what rylvo build ships.",
+      "required": [
+        "op"
+      ]
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
           "const": "forget"
         },
         "tag": {

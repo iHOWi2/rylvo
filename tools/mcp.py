@@ -34,7 +34,8 @@ asset "builtin:cube" or "builtin:plane") and HDRI skies ("sky": {"hdri": ...}); 
 "parent" attaches entities to others; "triggers" run actions when entities enter zones; "grade" colour-grades frames.
 Kind "sound" entities play files or synthesized sounds; "listen" describes what a sound or the scene sounds like.
 "controls" with a "character" player make scenes playable; "input" moves and looks like a player.
-"hud" draws themed text, bars, crosshairs and buttons over frames; the hud op reads the layout."""
+"hud" draws themed text, bars, crosshairs and buttons over frames; the hud op reads the layout.
+"files" lists what a scene uses; "game" holds title, window and icon for builds."""
 
 
 def log(*parts):

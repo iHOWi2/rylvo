@@ -1,0 +1,48 @@
+name: release
+# Tags v* publish runtimes for rylvo build --runtime: Linux and Windows executables with their
+# tools, skills and licenses. Run by hand (workflow_dispatch) to build them without publishing.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  runtime:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            name: linux-x86_64
+          - os: windows-latest
+            name: windows-x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - if: runner.os == 'Linux'
+        run: sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update && sudo apt-get -o Acquire::Retries=3 install -y xorg-dev
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+      - run: cmake --build build --config Release --parallel 2
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist/rylvo
+          if [ -f build/Release/rylvo.exe ]; then bin=build/Release; exe=rylvo.exe; else bin=build; exe=rylvo; fi
+          cp $bin/$exe dist/rylvo/
+          cp tools/assets.py dist/rylvo/rylvo-assets.py; cp tools/mcp.py dist/rylvo/rylvo-mcp.py
+          cp -r build/skills build/licenses dist/rylvo/
+          cp README.md CHANGELOG.md dist/rylvo/
+          cd dist
+          if [ "${{ runner.os }}" = Windows ]; then 7z a -tzip rylvo-${{ matrix.name }}.zip rylvo > /dev/null; else tar czf rylvo-${{ matrix.name }}.tar.gz rylvo; fi
+      - uses: actions/upload-artifact@v5
+        with:
+          name: rylvo-${{ matrix.name }}
+          path: dist/rylvo-${{ matrix.name }}.*
+      - if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Rylvo $GITHUB_REF_NAME" --notes "See CHANGELOG.md." || true
+          gh release upload "$GITHUB_REF_NAME" dist/rylvo-${{ matrix.name }}.* --clobber

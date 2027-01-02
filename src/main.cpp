@@ -2,6 +2,7 @@
 #include "model.hpp"
 #include "mesh.hpp"
 #include "audio.hpp"
+#include "build.hpp"
 #include "query.hpp"
 #include "effects.hpp"
 #include "physics.hpp"
@@ -85,6 +86,7 @@ const std::map<std::string, std::vector<std::string>> &operations() {
        {"file", "width", "height", "fps", "seconds", "frames", "codec", "quality", "bit_depth",
         "supersample", "audio", "input", "hud"}},
       {"hud", {"width", "height"}},
+      {"files", {}},
       {"listen", {"file", "id", "seconds", "spectrogram", "save"}},
       {"input", {"actions", "frames", "look", "sequence", "hold"}},
       {"raycast", {"origin", "direction", "range", "water", "ignore"}},
@@ -1229,6 +1231,8 @@ struct Session {
       return listen(cmd);
     if (op == "input")
       return input(cmd);
+    if (op == "files") // What a build would ship
+      return sceneFiles(world);
     if (op == "hud") { // The HUD as laid out for a frame size: what a player would read
       auto [w, h] = frameSize(cmd);
       auto list = Json::array();
@@ -1497,6 +1501,7 @@ const char *usage =
     "usage:\n"
     "  rylvo --help | --version | version | schema\n"
     "  rylvo mcp scene.json [--root DIR]   Model Context Protocol server on stdio\n"
+    "  rylvo build scene.json out-folder [--zip] [--force] [--runtime FILE] [--name NAME]\n"
     "  rylvo assets list | inspect file.gltf[#node]\n"
     "  rylvo assets search [query] [--type model|material|hdri] [--source S] [--limit N]\n"
     "  rylvo assets fetch ID [folder] [--resolution 1k|2k|4k]   (ID: polyhaven:x, ambientcg:x,\n"
@@ -1551,6 +1556,17 @@ int main(int argc, char **argv) try {
       args.erase(args.begin() + i, args.begin() + i + 2);
     } else
       i++;
+  // A built game: started without arguments next to game/scene.json, it plays that scene.
+  static std::string gameScene;
+  if (args.size() == 1) {
+    std::error_code ignore;
+    auto scene = selfPath().parent_path() / "game" / "scene.json";
+    if (fs::is_regular_file(scene, ignore)) {
+      gameScene = scene.string();
+      static std::string play = "play";
+      args = {argv[0], play.data(), gameScene.data()};
+    }
+  }
   argc = int(args.size());
   args.push_back(nullptr);
   argv = args.data();
@@ -1598,6 +1614,38 @@ int main(int argc, char **argv) try {
     else
       invalid("usage: rylvo assets list | inspect | search | fetch | import | credits | convert; "
               "see rylvo --help");
+    return 0;
+  }
+  if (op == "build") {
+    if (argc < 4)
+      invalid("usage: rylvo build scene.json out-folder [--zip] [--force] [--runtime FILE] [--name "
+              "NAME] "
+              "[--target desktop|android]");
+    BuildOptions options;
+    for (int i = 4; i < argc; i++) {
+      std::string flag = argv[i];
+      auto value = [&] {
+        if (i + 1 >= argc)
+          invalid(flag + " needs a value");
+        return std::string(argv[++i]);
+      };
+      if (flag == "--zip")
+        options.zip = true;
+      else if (flag == "--force")
+        options.force = true;
+      else if (flag == "--runtime")
+        options.runtime = value();
+      else if (flag == "--name")
+        options.name = value();
+      else if (flag == "--target")
+        options.target = value();
+      else
+        invalid("unknown option " + flag);
+    }
+    auto world = World::parse(load(argv[2]), fs::absolute(argv[2]).parent_path());
+    if (options.name.empty() && !world.game.active()) // No game settings: name it after the file
+      options.name = fs::path(argv[2]).stem().string();
+    reply({{"ok", true}, {"result", buildGame(world, argv[3], options)}});
     return 0;
   }
   static const std::vector<std::string> commands = {"inspect", "patch", "step",  "place", "render",
