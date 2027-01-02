@@ -1916,7 +1916,24 @@
           "type": "boolean"
         },
         "icon": {
-          "description": "PNG, JPEG or SVG window and app icon",
+          "description": "PNG, JPEG or SVG: the window icon and the Android launcher icon (fitted into a square, in every screen density). Without it a tile with the title's first letter is generated.",
+          "type": "string"
+        },
+        "icon_color": {
+          "description": "The generated icon's tile colour, RGB 0-1 (default: picked from the title)",
+          "items": {
+            "maximum": 1,
+            "minimum": 0,
+            "type": "number"
+          },
+          "maxItems": 3,
+          "minItems": 3,
+          "type": "array"
+        },
+        "icon_text": {
+          "description": "The generated icon's letters (default: the title's first letter, upper case)",
+          "maxLength": 3,
+          "minLength": 1,
           "type": "string"
         },
         "id": {

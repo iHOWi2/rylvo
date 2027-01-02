@@ -941,13 +941,12 @@ void Renderer::play(World &world, const std::function<void(World &, int)> &advan
   const auto &game = world.game;
   glfwSetWindowTitle(window, game.title.c_str());
   glfwSetWindowSize(window, game.width, game.height);
-  if (!game.icon.empty())
-    try {
-      auto icon = loadPicture(world.folder / game.icon, 256);
-      GLFWimage image{icon.width, icon.height, icon.bytes.data()};
-      glfwSetWindowIcon(window, 1, &image);
-    } catch (const std::exception &) { // A missing icon never stops the game
-    }
+  try { // The game's icon, or the generated one (the title's first letter on a tile)
+    auto icon = gameIcon(world, 256);
+    GLFWimage image{icon.width, icon.height, icon.bytes.data()};
+    glfwSetWindowIcon(window, 1, &image);
+  } catch (const std::exception &) { // A missing icon never stops the game
+  }
   auto fullscreen = [&](bool on) {
     if (on) {
       auto *monitor = glfwGetPrimaryMonitor();

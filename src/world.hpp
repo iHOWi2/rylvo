@@ -107,6 +107,8 @@ struct Game {
   std::string title = "Rylvo", id, version = "1.0.0", icon, orientation = "landscape";
   int width = 1280, height = 720;
   bool fullscreen = false;
+  std::optional<std::array<float, 3>> iconColor; // The generated icon's tile (no icon file)
+  std::string iconText;                          // Its letters (default: the title's first)
   bool active() const { return !source.is_null(); }
 };
 struct World;

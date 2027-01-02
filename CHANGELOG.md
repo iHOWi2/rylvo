@@ -2,7 +2,14 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.25.0 · unreleased
+## 0.26.0 · unreleased
+
+### Added
+- Android launcher icon: `game.icon` (PNG, JPEG or SVG) fitted into a square in all five screen densities (48 to 192 pixels), named by a resource table (`@mipmap/ic_launcher`, also the round icon). Checked with aapt2 in the Android test.
+- A generated icon when the scene has none: the title's first letter on a coloured tile, changed with `game.icon_text` and `game.icon_color`; also the desktop window icon.
+- `icon` op: the icon as a PNG at any size, to look before building.
+
+## 0.25.0
 
 ### Added
 - HUD containers: `row`, `column` and `grid` place the elements that name them in `in` (by `order`), with `gap`, `padding`, `align` (start, center, end, stretch), `columns` and `panel`; they nest, fit what they hold, and hiding one hides all in it (menus, screens, inventories).

@@ -337,6 +337,29 @@
       "additionalProperties": false,
       "properties": {
         "op": {
+          "const": "icon"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "size": {
+          "description": "Pixels (192, the largest Android launcher size)",
+          "maximum": 1024,
+          "minimum": 16,
+          "type": "integer"
+        }
+      },
+      "type": "object",
+      "title": "icon",
+      "description": "The game's icon as builds will use it (Android launcher, desktop window), as a base64 PNG: game.icon fitted into a square, or the generated one (the title's first letter on a coloured tile; game.icon_text and game.icon_color change it). generated tells which.",
+      "required": [
+        "op"
+      ]
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
           "const": "input"
         },
         "tag": {

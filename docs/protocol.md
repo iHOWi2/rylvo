@@ -143,6 +143,7 @@ The camera can tilt (`pitch`) and bank (`roll`), aim with `look_at`, chase an en
 
 - Every change (`patch`, `place`, `step`, `record`, `batch`, `duplicate`, `remove`, `rename`, `restore`, `reload`) is one undo step; 200 are kept per session. A new change clears the redo list. A request that fails, at any point, leaves the world exactly as it was.
 - Inside `batch`, failures are reported as `requests[i]: ...` with the inner code; scene edits and queries are allowed, side effects a batch cannot take back (save, render, record, bench, listen with save), history and checkpoint ops are not.
+- `icon` returns the game's icon (launcher and window) as a PNG; see [build.md](build.md).
 - `tap` touches the HUD at a point of a frame, like a finger (menus, on-screen controls); see [hud.md](hud.md).
 - `prefabs` lists the ready-made prefabs and the scene's own; entities use them with `"prefab"` and get parts (`OWNER.PART`). See [prefabs.md](prefabs.md).
 - `eval` works out a game-logic expression against the current scene (`{"op": "eval", "expr": "coins >= 3"}`); variables (`vars`), `when`/`every` triggers and the `set`, `if`, `after` and `log` actions are in [logic.md](logic.md).

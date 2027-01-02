@@ -2,6 +2,8 @@
 // as lib/<abi>/librylvo.so, signed with apksigner.
 #include "build.hpp"
 #include "zip.hpp"
+#include "hud.hpp"
+#include "render.hpp"
 #include <algorithm>
 #include <fstream>
 #include <regex>
@@ -178,6 +180,95 @@ private:
   }
 };
 
+// ------------------------------------------------------------------ resources (the icon)
+// Launcher icons by screen density; the resource table names them @mipmap/ic_launcher.
+struct Density {
+  const char *name;
+  uint16_t dpi;
+  int size;
+};
+constexpr Density densities[] = {{"mdpi", 160, 48},
+                                 {"hdpi", 240, 72},
+                                 {"xhdpi", 320, 96},
+                                 {"xxhdpi", 480, 144},
+                                 {"xxxhdpi", 640, 192}};
+constexpr uint32_t iconResource = 0x7f010000; // Package 0x7f, type 1 (mipmap), entry 0
+
+std::string iconPath(const Density &d) {
+  return std::string("res/mipmap-") + d.name + "-v4/ic_launcher.png";
+}
+
+void put16(std::vector<uint8_t> &b, uint16_t v) {
+  b.push_back(uint8_t(v)), b.push_back(uint8_t(v >> 8));
+}
+void put32(std::vector<uint8_t> &b, uint32_t v) {
+  for (int i = 0; i < 4; i++)
+    b.push_back(uint8_t(v >> (8 * i)));
+}
+void patch32(std::vector<uint8_t> &b, size_t at, uint32_t v) {
+  for (int i = 0; i < 4; i++)
+    b[at + size_t(i)] = uint8_t(v >> (8 * i));
+}
+// A string pool of ASCII strings in UTF-16.
+std::vector<uint8_t> pool(const std::vector<std::string> &strings) {
+  std::vector<uint8_t> offsets, data;
+  for (const auto &s : strings) {
+    put32(offsets, uint32_t(data.size()));
+    put16(data, uint16_t(s.size()));
+    for (char c : s)
+      put16(data, uint16_t(static_cast<unsigned char>(c)));
+    put16(data, 0);
+  }
+  while (data.size() % 4)
+    data.push_back(0);
+  std::vector<uint8_t> out;
+  put16(out, 0x0001), put16(out, 28), put32(out, uint32_t(28 + offsets.size() + data.size()));
+  put32(out, uint32_t(strings.size())), put32(out, 0), put32(out, 0);
+  put32(out, uint32_t(28 + offsets.size())), put32(out, 0);
+  out.insert(out.end(), offsets.begin(), offsets.end());
+  out.insert(out.end(), data.begin(), data.end());
+  return out;
+}
+// The resource table with one resource, mipmap/ic_launcher, in every density.
+std::vector<uint8_t> resourceTable(const std::string &package) {
+  std::vector<std::string> paths;
+  for (const auto &d : densities)
+    paths.push_back(iconPath(d));
+  auto values = pool(paths), types = pool({"mipmap"}), keys = pool({"ic_launcher"});
+  std::vector<uint8_t> pkg;
+  put16(pkg, 0x0200), put16(pkg, 288), put32(pkg, 0); // Size patched below
+  put32(pkg, 0x7f);
+  for (size_t i = 0; i < 128; i++) // Name, UTF-16, zero padded
+    put16(pkg, i < package.size() ? uint16_t(static_cast<unsigned char>(package[i])) : 0);
+  put32(pkg, 288), put32(pkg, 1); // Type strings, last public type
+  put32(pkg, uint32_t(288 + types.size())), put32(pkg, 1), put32(pkg, 0); // Key strings, last key
+  pkg.insert(pkg.end(), types.begin(), types.end());
+  pkg.insert(pkg.end(), keys.begin(), keys.end());
+  // Type spec: one entry that varies by density.
+  put16(pkg, 0x0202), put16(pkg, 16), put32(pkg, 20);
+  pkg.push_back(1), pkg.push_back(0), put16(pkg, 0), put32(pkg, 1), put32(pkg, 0x0100);
+  for (size_t i = 0; i < std::size(densities); i++) {
+    const uint32_t header = 8 + 12 + 64, entries = header + 4;
+    put16(pkg, 0x0201), put16(pkg, uint16_t(header)), put32(pkg, entries + 16);
+    pkg.push_back(1), pkg.push_back(0), put16(pkg, 0), put32(pkg, 1), put32(pkg, entries);
+    std::vector<uint8_t> config(64, 0); // ResTable_config: size, density, sdkVersion 4
+    patch32(config, 0, 64);
+    config[14] = uint8_t(densities[i].dpi), config[15] = uint8_t(densities[i].dpi >> 8);
+    config[24] = 4;
+    pkg.insert(pkg.end(), config.begin(), config.end());
+    put32(pkg, 0);                               // The entry's offset
+    put16(pkg, 8), put16(pkg, 0), put32(pkg, 0); // Entry: size, flags, key 0
+    put16(pkg, 8), pkg.push_back(0), pkg.push_back(0x03), put32(pkg, uint32_t(i)); // A string
+  }
+  patch32(pkg, 4, uint32_t(pkg.size()));
+  std::vector<uint8_t> out;
+  put16(out, 0x0002), put16(out, 12), put32(out, uint32_t(12 + values.size() + pkg.size()));
+  put32(out, 1);
+  out.insert(out.end(), values.begin(), values.end());
+  out.insert(out.end(), pkg.begin(), pkg.end());
+  return out;
+}
+
 uint32_t versionCode(const std::string &version) { // 1.2.3 -> 10203 (four parts at most)
   uint32_t code = 0;
   size_t start = 0;
@@ -209,6 +300,8 @@ std::vector<uint8_t> manifest(const Game &g) {
          {"category", {str("name", 0x01010003, "android.intent.category.LAUNCHER")}, {}}}}}};
   Node application{"application",
                    {num("theme", 0x01010000, 0x01030007, 0x01), str("label", 0x01010001, g.title),
+                    num("icon", 0x01010002, iconResource, 0x01),
+                    num("roundIcon", 0x0101052c, iconResource, 0x01),
                     flag("hasCode", 0x0101000c, false),
                     flag("extractNativeLibs", 0x010104ea, true)},
                    {activity}};
@@ -362,11 +455,17 @@ Json buildApk(const World &world, const fs::path &out, const BuildOptions &o, co
   {
     ZipWriter zip(unsigned_);
     zip.add("AndroidManifest.xml", manifest(g));
-    // An empty resource table, as aapt2 writes for apps without resources.
-    zip.add("resources.arsc",
-            {0x02, 0x00, 0x0c, 0x00, 0x28, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00,
-             0x1c, 0x00, 0x1c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-             0x00, 0x01, 0x00, 0x00, 0x1c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00});
+    // The launcher icon in every density, named by the resource table (stored: Android maps it).
+    zip.add("resources.arsc", resourceTable(g.id), 4);
+    for (const auto &d : densities) {
+      Pixels icon(1, 1);
+      try {
+        icon = gameIcon(world, d.size);
+      } catch (const std::exception &error) {
+        throw Error("invalid_field", "game.icon: " + std::string(error.what()));
+      }
+      zip.add(iconPath(d), encodePng(d.size, d.size, icon.bytes.data(), false));
+    }
     for (const auto &[abi, data] : libs)
       zip.add("lib/" + abi + "/librylvo.so", data, 16384);
     std::string list;

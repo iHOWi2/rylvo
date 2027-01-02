@@ -23,7 +23,7 @@ dist/MyGame.zip        the same folder, for sharing (deterministic: same input, 
          "window": [1280, 720], "fullscreen": false, "icon": "ui/icon.svg", "orientation": "landscape"}
 ```
 
-`title` names the window and the executable (without a `game` object, the scene file's name is used), `window` and `fullscreen` set how it opens (F11 toggles fullscreen, Esc quits), `icon` (PNG, JPEG or SVG) becomes the window icon. `id`, `version` and `orientation` are for the Android package.
+`title` names the window and the executable (without a `game` object, the scene file's name is used), `window` and `fullscreen` set how it opens (F11 toggles fullscreen, Esc quits), `icon` (PNG, JPEG or SVG) becomes the window icon and the Android launcher icon (fitted into a square with a clear background, in all five screen densities). Without one, an icon is made for you: the title's first letter on a coloured tile (`icon_text`, up to 3 letters, and `icon_color` [r, g, b] change it). The `icon` op returns it as a PNG at any size, so you can look before building. `id`, `version` and `orientation` are for the Android package.
 
 ## What gets shipped
 
@@ -56,7 +56,7 @@ This writes `dist/My-Game.apk`: an Android app (Android 8 / API 26 or newer, Ope
 
 On the phone the game fills the screen and keeps it on. Fingers press HUD buttons and drag joysticks; a finger elsewhere looks around in first- and third-person schemes. Game controllers and keyboards use the scene's bindings. Back quits. Sound plays. The first start unpacks the game into the app's private storage (again only after an update).
 
-Not yet: a custom launcher icon (Android's default is used), Google Play bundles (AAB).
+Not yet: Google Play bundles (AAB).
 
 ## Runtimes
 

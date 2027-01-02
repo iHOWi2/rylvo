@@ -85,6 +85,22 @@ with tempfile.TemporaryDirectory() as tmp:
     assert re.search(r"(min)?[sS]dkVersion:'26'", badging) and "targetSdkVersion:'34'" in badging, badging
     assert "application: label='Sky Harbour'" in badging and "launchable-activity: name='android.app.NativeActivity'" in badging
     assert "uses-gl-es: '0x30000'" in badging and 'native-code:' in badging
+    # The launcher icon: generated from the title (no game.icon), in all five densities.
+    sizes = {'mdpi': 48, 'hdpi': 72, 'xhdpi': 96, 'xxhdpi': 144, 'xxxhdpi': 192}
+    dpi = {'mdpi': 160, 'hdpi': 240, 'xhdpi': 320, 'xxhdpi': 480, 'xxxhdpi': 640}
+    for name in sizes:
+        assert f"application-icon-{dpi[name]}:'res/mipmap-{name}-v4/ic_launcher.png'" in badging, badging
+    table = subprocess.run([tool('aapt2'), 'dump', 'resources', str(apk)], capture_output=True, text=True).stdout
+    assert 'resource 0x7f010000 mipmap/ic_launcher' in table and table.count('ic_launcher.png type=PNG') == 5, table
+    with zipfile.ZipFile(apk) as z:
+        arsc = z.getinfo('resources.arsc')
+        with open(apk, 'rb') as f:  # Android 11+ maps it: stored and 4-byte aligned
+            f.seek(arsc.header_offset + 26)
+            name_len, extra_len = struct.unpack('<HH', f.read(4))
+        assert arsc.compress_type == 0 and (arsc.header_offset + 30 + name_len + extra_len) % 4 == 0
+        for name, size in sizes.items():
+            w, h, _, _ = pixels(z.read(f'res/mipmap-{name}-v4/ic_launcher.png'))
+            assert (w, h) == (size, size), (name, w, h)
     verify = subprocess.run([tool('apksigner'), 'verify', '--verbose', str(apk)], capture_output=True, text=True)
     assert verify.returncode == 0 and 'v2 scheme (APK Signature Scheme v2): true' in verify.stdout, verify.stdout + verify.stderr
     with zipfile.ZipFile(apk) as z:
@@ -107,6 +123,17 @@ with tempfile.TemporaryDirectory() as tmp:
     unsigned = run('build', str(game / 'scene.json'), str(tmp / 'plain.apk'), '--target', 'android', '--runtime', runtime,
                    '--unsigned')
     assert not unsigned['signed'] and Path(unsigned['apk']).name == 'plain.apk'
+    # Your own icon (here an SVG circle) is fitted into the square: red middle, clear corners.
+    (game / 'icon.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">'
+                                   '<circle cx="5" cy="5" r="5" fill="#ff0000"/></svg>', encoding='utf-8')
+    custom = dict(scene, game=dict(scene['game'], icon='icon.svg'))
+    (game / 'custom.json').write_text(json.dumps(custom), encoding='utf-8')
+    own = run('build', str(game / 'custom.json'), str(tmp / 'dist' / 'own.apk'), '--target', 'android', '--runtime',
+              runtime, '--unsigned')
+    with zipfile.ZipFile(own['apk']) as z:
+        w, h, channels, data = pixels(z.read('res/mipmap-xxxhdpi-v4/ic_launcher.png'))
+        middle, corner = data[(96 * w + 96) * 4:(96 * w + 96) * 4 + 4], data[0:4]
+        assert middle[0] > 240 and middle[1] < 20 and middle[3] == 255 and corner[3] == 0, (middle, corner)
     with zipfile.ZipFile(unsigned['apk']) as z:
         assert 'assets/game/dev.txt' not in z.namelist()  # No channel without --dev
     assert 'exists' in run('build', str(game / 'scene.json'), str(tmp / 'plain.apk'), '--target', 'android', '--runtime',
