@@ -80,7 +80,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert apk.name == 'Sky-Harbour.apk' and result['signed'] and result['package'] == scene['game']['id']
     badging = subprocess.run([tool('aapt2'), 'dump', 'badging', str(apk)], capture_output=True, text=True).stdout
     assert f"package: name='{scene['game']['id']}' versionCode='10100' versionName='1.1.0'" in badging, badging
-    assert "sdkVersion:'26'" in badging and "targetSdkVersion:'34'" in badging
+    # aapt2 versions word the SDK line differently (sdkVersion / minSdkVersion).
+    assert re.search(r"(min)?[sS]dkVersion:'26'", badging) and "targetSdkVersion:'34'" in badging, badging
     assert "application: label='Sky Harbour'" in badging and "launchable-activity: name='android.app.NativeActivity'" in badging
     assert "uses-gl-es: '0x30000'" in badging and 'native-code:' in badging
     verify = subprocess.run([tool('apksigner'), 'verify', '--verbose', str(apk)], capture_output=True, text=True)
