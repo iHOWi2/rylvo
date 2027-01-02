@@ -75,7 +75,8 @@ with tempfile.TemporaryDirectory() as tmp:
     scene = json.loads((game / 'scene.json').read_text(encoding='utf-8'))
 
     # Packaging: manifest, assets, libraries (uncompressed, page aligned), signature.
-    result = run('build', str(game / 'scene.json'), str(tmp / 'dist'), '--target', 'android', '--runtime', runtime)
+    result = run('build', str(game / 'scene.json'), str(tmp / 'dist'), '--target', 'android', '--runtime', runtime,
+                 '--dev')  # The developer channel, tested on the device below
     apk = Path(result['apk'])
     assert apk.name == 'Sky-Harbour.apk' and result['signed'] and result['package'] == scene['game']['id']
     badging = subprocess.run([tool('aapt2'), 'dump', 'badging', str(apk)], capture_output=True, text=True).stdout
@@ -99,12 +100,15 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert info.compress_type == 0 and offset % 16384 == 0, (info.filename, offset)
         shipped = json.loads(z.read('assets/game/scene.json'))
         assert shipped['game']['title'] == 'Sky Harbour'
+        assert 'assets/game/dev.txt' in names  # Built with --dev
         listed = z.read('assets/game/files.txt').decode().split()
         assert listed[0] == 'scene.json' and all('assets/game/' + f in names for f in listed)
     # Unsigned packages, and the errors that name what is missing.
     unsigned = run('build', str(game / 'scene.json'), str(tmp / 'plain.apk'), '--target', 'android', '--runtime', runtime,
                    '--unsigned')
     assert not unsigned['signed'] and Path(unsigned['apk']).name == 'plain.apk'
+    with zipfile.ZipFile(unsigned['apk']) as z:
+        assert 'assets/game/dev.txt' not in z.namelist()  # No channel without --dev
     assert 'exists' in run('build', str(game / 'scene.json'), str(tmp / 'plain.apk'), '--target', 'android', '--runtime',
                            runtime, '--unsigned', ok=False)['error']
     assert '--runtime' in run('build', str(game / 'scene.json'), str(tmp / 'x.apk'), '--target', 'android', ok=False)['error']
@@ -157,4 +161,25 @@ with tempfile.TemporaryDirectory() as tmp:
         assert re.search(r'trigger horn press', log), log[-1000:]
         # Still running after input.
         assert shell('shell', 'pidof', package, check=False).strip()
+
+        # The developer channel, through adb forward: status, logic, pause and step, HUD, events.
+        def dev(request):
+            r = subprocess.run([exe, 'device', '--adb', adb, json.dumps(request)], capture_output=True, text=True,
+                               encoding='utf-8', timeout=60)
+            reply = json.loads(r.stdout.strip().splitlines()[-1])
+            assert reply['ok'], (request, reply, r.stderr[-500:])
+            return reply['result']
+        status = dev({'op': 'status'})
+        assert status['title'] == 'Sky Harbour' and status['width'] == width and status['scene'] == 'scene.json', status
+        dev({'op': 'pause'})
+        tick = dev({'op': 'status'})['tick']
+        time.sleep(1)
+        assert dev({'op': 'status'})['tick'] == tick  # Paused on the phone
+        assert dev({'op': 'step', 'frames': 30})['tick'] == tick + 30
+        assert dev({'op': 'eval', 'expr': 'tick'})['value'] == tick + 30
+        assert 'horn' in {e['name'] for e in dev({'op': 'hud'})['elements']}
+        assert any(e['trigger'] == 'horn' for e in dev({'op': 'events', 'since': 0})['events'])
+        dev({'op': 'resume'})
+        time.sleep(1)
+        assert dev({'op': 'status'})['tick'] > tick + 30
 print('android: ok')

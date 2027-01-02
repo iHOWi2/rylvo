@@ -4,6 +4,7 @@
 #include "audio.hpp"
 #include "build.hpp"
 #include "expr.hpp"
+#include "dev.hpp"
 #include "query.hpp"
 #include "effects.hpp"
 #include "physics.hpp"
@@ -1212,27 +1213,7 @@ struct Session {
       return sceneFiles(world);
     if (op == "hud") { // The HUD as laid out for a frame size: what a player would read
       auto [w, h] = frameSize(cmd);
-      auto list = Json::array();
-      for (const auto &item : layoutHud(world, w, h)) {
-        Json e = {
-            {"name", item.name},
-            {"type", item.type},
-            {"rect",
-             {std::round(item.x), std::round(item.y), std::round(item.w), std::round(item.h)}}};
-        if (!item.text.empty())
-          e["text"] = item.text;
-        if (item.type == "bar")
-          e.update({{"value", item.value},
-                    {"max", item.max},
-                    {"fraction", std::clamp(item.value / item.max, 0.0, 1.0)}});
-        if (item.type == "button")
-          e.update({{"action", item.element->action}, {"pressed", item.pressed}});
-        if (item.type == "joystick")
-          e.update({{"actions", {item.element->actionX, item.element->actionY}},
-                    {"deflection", {item.knobX, -item.knobY}}});
-        list.push_back(e);
-      }
-      return {{"width", w}, {"height", h}, {"theme", world.hud.theme}, {"elements", list}};
+      return hudReport(world, w, h);
     }
     if (op == "model") {
       try {
@@ -1499,6 +1480,9 @@ const char *usage =
     "    replay journal.jsonl   re-run a journal and compare the replies\n"
     "  --root DIR (any scene command): read and write files only inside DIR\n"
     "  --saves DIR (serve, play...): where save_game writes saved games\n"
+    "  rylvo play scene.json --dev [PORT]   also open the developer channel (docs/dev.md)\n"
+    "  rylvo device [REQUEST] [--local] [--port N] [--serial S] [--adb PATH]\n"
+    "                                      talk to a running game (--dev APK or play --dev)\n"
 #ifndef __ANDROID__
     "    play                   live viewport (WASD, arrows, Esc)\n"
 #endif
@@ -1509,6 +1493,7 @@ const char *usage =
 namespace rylvo {
 namespace {
 std::string savesPath; // --saves DIR
+int devPort = 0;       // play --dev [PORT]
 // Where a game's saved games live: --saves, or for play (a person's game) the user's data
 // folder named after the game id, or for serve and the other commands a saves folder beside
 // the scene (so an agent sees and cleans what its tests write).
@@ -1558,6 +1543,15 @@ int main(int argc, char **argv) try {
         invalid("--journal needs a file");
       journalPath = args[i + 1];
       args.erase(args.begin() + i, args.begin() + i + 2);
+    } else if (std::string(args[i]) == "--dev" && std::string(args[1]) == "play") {
+      devPort = 7878;
+      if (i + 1 < args.size() && std::isdigit((unsigned char)args[i + 1][0])) {
+        devPort = std::atoi(args[i + 1]);
+        args.erase(args.begin() + i + 1);
+      }
+      if (devPort < 1 || devPort > 65535)
+        invalid("--dev: expected a port from 1 to 65535");
+      args.erase(args.begin() + i);
     } else if (std::string(args[i]) == "--saves") {
       if (i + 1 >= args.size())
         invalid("--saves needs a folder");
@@ -1579,12 +1573,16 @@ int main(int argc, char **argv) try {
       gameScene = scene.string();
       static std::string play = "play";
       args = {argv[0], play.data(), gameScene.data()};
+      if (fs::is_regular_file(scene.parent_path() / "dev.txt", ignore)) // Built with --dev
+        devPort = 7878;
     }
   }
   argc = int(args.size());
   args.push_back(nullptr);
   argv = args.data();
   std::string op = argc > 1 ? argv[1] : "";
+  if (op == "device") // Talks to a running game; needs no scene
+    return deviceCommand(argc, argv);
   if (argc < 2 || op == "--help" || op == "-h" || op == "help") {
     std::cout << usage;
     return 0;
@@ -1655,6 +1653,8 @@ int main(int argc, char **argv) try {
         options.target = value();
       else if (flag == "--unsigned")
         options.unsign = true;
+      else if (flag == "--dev")
+        options.dev = true;
       else if (flag == "--keystore")
         options.keystore = value();
       else if (flag == "--alias")
@@ -1701,9 +1701,20 @@ int main(int argc, char **argv) try {
 #else
     AudioPlayer speakers; // Plays the scene's sounds when an output device exists
     speakers.update(session.world);
+    DevServer dev;
+    if (devPort) {
+      dev.listenTcp(devPort);
+      std::fprintf(stderr, "dev channel on 127.0.0.1:%d (rylvo device --local --port %d)\n",
+                   devPort, devPort);
+    }
     Renderer(true).play(session.world, [&](World &w, int n) {
+      dev.poll(w, session.physics, w.game.width, w.game.height);
+      if (dev.paused || n == 0)
+        return;
       try {
+        dev.hold(w);
         auto events = Session::advance(session.physics, w, n);
+        dev.record(events);
         for (const auto &e : events.value("triggers", Json::array())) { // The game's log
           auto name = e["trigger"].get<std::string>();
           for (const auto &line : e.value("log", Json::array()))

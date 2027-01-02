@@ -1036,10 +1036,8 @@ void Renderer::play(World &world, const std::function<void(World &, int)> &advan
                      right * (dt * 7 * (down(GLFW_KEY_D) - down(GLFW_KEY_A)));
     }
     left += dt * 60;
-    if (left >= 1) {
-      advance(world, int(left));
-      left -= int(left);
-    }
+    advance(world, int(left)); // Every frame, even with no tick due (the dev channel answers)
+    left -= int(left);
     int w, h;
     glfwGetFramebufferSize(window, &w, &h);
     if (w < 2 || h < 2) {

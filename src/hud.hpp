@@ -35,6 +35,8 @@ struct HudItem {
   const HudElement *element = nullptr;
 };
 std::vector<HudItem> layoutHud(const World &world, int width, int height);
+// The layout as JSON (the hud op): rectangles, resolved text, bars, buttons, joysticks.
+Json hudReport(const World &world, int width, int height);
 // Resolves {id.meta.key}, {id.position.x}, {tick}, {time} and {name|fallback} in text.
 std::string resolveText(const World &world, const std::string &text);
 // The action under a point (buttons) or the joystick there, with its deflection.

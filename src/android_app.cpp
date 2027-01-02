@@ -2,6 +2,7 @@
 // Touches drive the HUD's buttons and joysticks (and look around elsewhere in look schemes),
 // game controllers and keyboards drive the scene's bindings, sound plays through miniaudio.
 #include "audio.hpp"
+#include "dev.hpp"
 #include "hud.hpp"
 #include "physics.hpp"
 #include "render.hpp"
@@ -157,6 +158,8 @@ struct App {
   std::chrono::steady_clock::time_point last;
   double left = 0;
   bool shown = false;
+  DevServer dev;
+  bool devOpen = false;
 
   void held() { // Bindings read from touches, keys and the gamepad, like the desktop viewer
     auto &c = world.controls;
@@ -290,6 +293,15 @@ struct App {
     world.origin = "scene.json";
     // Beside the game folder, which is replaced when the app is updated: saves survive updates.
     world.saves = fs::path(app->activity->internalDataPath) / "saves";
+    if (!assetText(app->activity->assetManager, "game/dev.txt").empty() && !devOpen) {
+      try { // Built with --dev: adb forward tcp:7878 localabstract:rylvo-dev
+        dev.listenAbstract("rylvo-dev");
+        devOpen = true;
+        LOG("dev channel on @rylvo-dev (adb forward tcp:7878 localabstract:rylvo-dev)");
+      } catch (const Error &error) {
+        LOG("%s", error.what());
+      }
+    }
     loaded = true;
     LOG("playing %s %s", world.game.title.c_str(), world.game.version.c_str());
     orientation();
@@ -302,10 +314,15 @@ struct App {
     double dt = std::min(.25, std::chrono::duration<double>(now - last).count());
     last = now;
     held();
+    dev.hold(world);
+    dev.poll(world, physics, renderer->gl().width(), renderer->gl().height());
     left += dt * 60;
+    if (dev.paused)
+      left = 0;
     if (left >= 1) {
       try {
         auto events = advanceWorld(physics, world, int(left));
+        dev.record(events);
         for (const auto &e : events.value("triggers", Json::array())) { // Readable with adb logcat
           LOG("trigger %s %s %s", e["trigger"].get<std::string>().c_str(),
               e["event"].get<std::string>().c_str(), e["entity"].get<std::string>().c_str());

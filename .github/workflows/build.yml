@@ -37,6 +37,7 @@ jobs:
           xvfb-run -a python tests/behaviors.py build/rylvo --gpu
           xvfb-run -a python tests/logic.py build/rylvo
           xvfb-run -a python tests/levels.py build/rylvo
+          xvfb-run -a python tests/dev.py build/rylvo
           xvfb-run -a python tests/audio.py build/rylvo --gpu
           xvfb-run -a python tests/controls.py build/rylvo --gpu
           xvfb-run -a python tests/hud.py build/rylvo --gpu
