@@ -1053,4 +1053,10 @@ void Renderer::play(World &world, const std::function<void(World &, int)> &advan
   }
 }
 #endif
+void Renderer::present(const World &world, int w, int h) {
+  frame(world, w, h);
+  glBindFramebuffer(GL_READ_FRAMEBUFFER, shown);
+  glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+  glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+}
 } // namespace rylvo

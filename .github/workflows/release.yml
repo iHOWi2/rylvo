@@ -46,3 +46,26 @@ jobs:
         run: |
           gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Rylvo $GITHUB_REF_NAME" --notes "See CHANGELOG.md." || true
           gh release upload "$GITHUB_REF_NAME" dist/rylvo-${{ matrix.name }}.* --clobber
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: Android game runtime (arm64-v8a, x86_64)
+        run: |
+          for abi in arm64-v8a x86_64; do
+            cmake -S . -B android-$abi -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake -DANDROID_ABI=$abi -DANDROID_PLATFORM=26 -DCMAKE_BUILD_TYPE=Release -DRYLVO_ANDROID_APP=ON
+            cmake --build android-$abi --parallel 4 --target rylvo
+            mkdir -p runtime/lib/$abi && cp android-$abi/librylvo.so runtime/lib/$abi/
+          done
+          (cd runtime && zip -q -0 -r ../rylvo-android-runtime.zip lib)
+      - uses: actions/upload-artifact@v5
+        with:
+          name: rylvo-android-runtime
+          path: rylvo-android-runtime.zip
+      - if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Rylvo $GITHUB_REF_NAME" --notes "See CHANGELOG.md." || true
+          gh release upload "$GITHUB_REF_NAME" rylvo-android-runtime.zip --clobber

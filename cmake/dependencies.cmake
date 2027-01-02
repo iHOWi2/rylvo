@@ -8,8 +8,23 @@ function(header name url sha)
     endif()
   endif()
   message(STATUS "Fetching ${name}")
-  file(DOWNLOAD "https://raw.githubusercontent.com/${url}" "${dst}"
-       TLS_VERIFY ON EXPECTED_HASH SHA256=${sha} TIMEOUT 90)
+  # A few attempts: hosted CI networks sometimes drop a TLS connection.
+  foreach(attempt 1 2 3 4)
+    file(DOWNLOAD "https://raw.githubusercontent.com/${url}" "${dst}.part"
+         TLS_VERIFY ON TIMEOUT 90 STATUS status)
+    list(GET status 0 code)
+    if(code EQUAL 0)
+      file(SHA256 "${dst}.part" actual)
+      if(actual STREQUAL sha)
+        file(RENAME "${dst}.part" "${dst}")
+        return()
+      endif()
+      message(FATAL_ERROR "${name}: SHA-256 mismatch (got ${actual})")
+    endif()
+    message(STATUS "Fetching ${name} failed (${status}), attempt ${attempt}")
+    execute_process(COMMAND ${CMAKE_COMMAND} -E sleep 5)
+  endforeach()
+  message(FATAL_ERROR "cannot download ${name}: ${status}")
 endfunction()
 
 header(cgltf.h jkuhlmann/cgltf/v1.15/cgltf.h

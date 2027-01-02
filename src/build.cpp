@@ -61,14 +61,13 @@ fs::path licenses(const fs::path &dir) {
 } // namespace
 
 Json buildGame(const World &world, const fs::path &out, const BuildOptions &o) {
-  if (o.target == "android")
-    throw Error("unavailable", "--target android arrives with the Android runtime; build for the "
-                               "desktop meanwhile");
-  if (o.target != "desktop")
+  if (o.target != "desktop" && o.target != "android")
     throw Error("invalid_request", "--target: expected desktop or android");
   auto files = sceneFiles(world);
   if (!files["missing"].empty())
     throw Error("not_found", "the scene uses files that do not exist: " + files["missing"].dump());
+  if (o.target == "android")
+    return buildApk(world, out, o, files, slug(o.name.empty() ? world.game.title : o.name));
   auto runtime = o.runtime.empty() ? selfPath() : fs::absolute(o.runtime);
   if (!fs::is_regular_file(runtime))
     throw Error("not_found", "--runtime: missing file " + runtime.string());

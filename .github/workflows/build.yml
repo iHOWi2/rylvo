@@ -123,3 +123,46 @@ jobs:
         with:
           name: fuzz-crashes
           path: artifacts/
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 update && sudo apt-get -o Acquire::Retries=3 install -y xorg-dev
+      - name: Host rylvo (packages the APK)
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build --parallel 4
+      - name: Android game runtime (arm64-v8a, x86_64)
+        run: |
+          for abi in arm64-v8a x86_64; do
+            cmake -S . -B android-$abi -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake -DANDROID_ABI=$abi -DANDROID_PLATFORM=26 -DCMAKE_BUILD_TYPE=Release -DRYLVO_ANDROID_APP=ON
+            cmake --build android-$abi --parallel 4 --target rylvo
+            mkdir -p runtime/lib/$abi && cp android-$abi/librylvo.so runtime/lib/$abi/
+          done
+          (cd runtime && zip -q -0 -r ../rylvo-android-runtime.zip lib)
+      - name: Termux command line (API 28)
+        run: |
+          cmake -S . -B termux -DCMAKE_TOOLCHAIN_FILE=$ANDROID_NDK_LATEST_HOME/build/cmake/android.toolchain.cmake -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=28 -DCMAKE_BUILD_TYPE=Release
+          cmake --build termux --parallel 4 --target rylvo
+      - name: Package and check an APK
+        run: python tests/android.py build/rylvo rylvo-android-runtime.zip
+      - uses: actions/upload-artifact@v5
+        with:
+          name: rylvo-android-runtime
+          path: rylvo-android-runtime.zip
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Play it on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: python tests/android.py build/rylvo rylvo-android-runtime.zip --device

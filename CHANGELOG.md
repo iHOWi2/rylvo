@@ -2,7 +2,18 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.19.0 · unreleased
+## 0.20.0 · unreleased
+
+### Added
+- Android games: `rylvo build scene.json dist --target android --runtime rylvo-android-runtime.zip` writes a signed APK (debug key, or `--keystore`/`--alias` with `RYLVO_KEYSTORE_PASSWORD`; `--unsigned`). The binary AndroidManifest.xml is written by Rylvo from `game` (id, version, title, orientation); libraries are stored 16 KB aligned.
+- The Android runtime (`librylvo.so`, NativeActivity, arm64-v8a and x86_64): full-screen OpenGL ES 3, multi-touch on HUD buttons and joysticks with look-by-drag, game controllers and keyboards through the scene's bindings, sound, back to quit, window loss and return.
+- CI builds the runtime, the Termux command line (API 28) and an APK, checks it with aapt2 and apksigner, and plays it on an Android 14 emulator (first frame, picture, a HUD tap firing a trigger). Tagged releases publish rylvo-android-runtime.zip.
+- examples/mobile.json (touch HUD), tests/android.py.
+
+### Changed
+- Time advancing (`advanceWorld`) moved into the core library so the desktop, the server and the Android runtime share it.
+
+## 0.19.0
 
 ### Added
 - `rylvo build scene.json out [--zip] [--force] [--name] [--runtime]`: packages a scene as a game folder (and a deterministic ZIP) with the runtime named after the game, the scene, every file it uses, the licenses and asset credits. Assembled beside the destination and moved in when complete; missing files or files outside the scene folder stop it first.

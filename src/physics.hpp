@@ -21,4 +21,5 @@ private:
   struct Impl;
   std::unique_ptr<Impl> impl;
 };
+Json advanceWorld(Physics &engine, World &world, int frames);
 } // namespace rylvo

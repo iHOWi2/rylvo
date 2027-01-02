@@ -106,7 +106,7 @@ std::shared_ptr<const Lut> loadCube(const fs::path &file) {
         fail("expected three numbers after " + first);
       continue;
     }
-    float g, b;
+    float g = 0, b = 0;
     char *end = nullptr;
     float r = std::strtof(first.c_str(), &end);
     if (end == first.c_str() || !(words >> g >> b))

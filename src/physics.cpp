@@ -504,4 +504,42 @@ Json Physics::step(World &world, int frames) {
                         {"speed", c.speed}});
   return {{"contacts", contacts}, {"contacts_total", s.contacts.total}};
 }
+
+// The one way time moves: tick by tick when triggers or controls need every tick (actions
+// change the world between ticks and the physics engine is rebuilt after them), otherwise in one
+// go; Jolt for scenes with bodies, kinematics and tracks otherwise.
+Json advanceWorld(Physics &engine, World &w, int frames) {
+  if (w.triggers.empty() && !w.controls.active()) {
+    if (w.dynamic())
+      return engine.step(w, frames);
+    w.step(frames);
+    return Json::object();
+  }
+  if (frames < 0 || frames > 36000 || w.tick > 100000000 - frames)
+    throw Error("limit", "tick limit exceeded (at most 100000000)");
+  auto contacts = Json::array(), fired = Json::array();
+  size_t contactsTotal = 0, firedTotal = 0;
+  for (int n = 0; n < frames; n++) {
+    w.controlTick(); // Held inputs drive this tick
+    if (w.dynamic()) {
+      auto events = engine.step(w, 1);
+      contactsTotal += events["contacts_total"].get<size_t>();
+      for (auto &c : events["contacts"])
+        if (contacts.size() < 256)
+          contacts.push_back(c);
+    } else
+      w.step(1);
+    auto events = w.fire();
+    if (!events.empty())
+      engine.invalidate();
+    firedTotal += events.size();
+    for (auto &e : events)
+      if (fired.size() < 256)
+        fired.push_back(e);
+  }
+  Json out = {{"triggers", fired}, {"triggers_total", firedTotal}};
+  if (w.dynamic() || contactsTotal)
+    out.update({{"contacts", contacts}, {"contacts_total", contactsTotal}});
+  return out;
+}
 } // namespace rylvo
