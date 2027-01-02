@@ -38,7 +38,15 @@ Game parseGame(const Json &j) {
         bad(path, "expected numbers and dots such as 1.0.2");
     } else if (key == "icon")
       g.icon = text(4096);
-    else if (key == "orientation") {
+    else if (key == "icon_text")
+      g.iconText = text(3);
+    else if (key == "icon_color") {
+      if (!v.is_array() || v.size() != 3 || !std::all_of(v.begin(), v.end(), [](const Json &c) {
+            return c.is_number() && c >= 0 && c <= 1;
+          }))
+        bad(path, "expected [r, g, b] from 0 to 1");
+      g.iconColor = std::array<float, 3>{v[0].get<float>(), v[1].get<float>(), v[2].get<float>()};
+    } else if (key == "orientation") {
       g.orientation = text(16);
       if (g.orientation != "landscape" && g.orientation != "portrait" && g.orientation != "any")
         bad(path, "expected landscape, portrait or any");
@@ -52,9 +60,12 @@ Game parseGame(const Json &j) {
         bad(path, "expected true or false");
       g.fullscreen = v.get<bool>();
     } else
-      bad(path,
-          "unknown field; expected title, id, version, icon, window, fullscreen, orientation");
+      bad(path, "unknown field; expected title, id, version, icon, icon_text, icon_color, window, "
+                "fullscreen, orientation");
   }
+  if (!g.icon.empty() && (j.contains("icon_text") || j.contains("icon_color")))
+    bad(j.contains("icon_text") ? "game.icon_text" : "game.icon_color",
+        "shapes the generated icon; with game.icon your picture is used as it is");
   return g;
 }
 

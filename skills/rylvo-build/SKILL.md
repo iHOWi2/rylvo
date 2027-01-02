@@ -16,3 +16,8 @@ Notes: controls, HUD, sound and triggers all work in the build. CC-BY assets nee
 
 ## Android
 `rylvo build scene.json dist --target android --runtime rylvo-android-runtime.zip` (needs `game.id`; apksigner from the Android SDK or Termux signs with a debug key, `--keystore` for releases). Give touch games HUD joysticks and buttons (see examples/mobile.json); a finger elsewhere looks around.
+
+## Icon
+- `game.icon` (PNG, JPEG or SVG, square looks best) is the window and Android launcher icon; without it a tile with the title's first letter is generated (`game.icon_text`, `game.icon_color`).
+- Look before building: `{"op": "icon", "size": 192}` returns a base64 PNG (`generated` says which).
+

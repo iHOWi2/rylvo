@@ -90,6 +90,7 @@ const std::map<std::string, std::vector<std::string>> &operations() {
       {"hud", {"width", "height"}},
       {"files", {}},
       {"prefabs", {}},
+      {"icon", {"size"}},
       {"eval", {"expr"}},
       {"listen", {"file", "id", "seconds", "spectrogram", "save"}},
       {"input", {"actions", "frames", "look", "sequence", "hold"}},
@@ -1227,6 +1228,13 @@ struct Session {
       if (!cmd.contains("id"))
         return world.snapshot();
       return world.entityJson(text(cmd, "id")); // A part too, with its prefab applied
+    }
+    if (op == "icon") { // The launcher and window icon as it will look, as a PNG
+      int size = cmd.contains("size") ? integer(cmd["size"], 16, 1024, "size") : 192;
+      auto icon = gameIcon(world, size);
+      return {{"png", base64(encodePng(size, size, icon.bytes.data(), false))},
+              {"size", size},
+              {"generated", world.game.icon.empty()}};
     }
     if (op == "prefabs") // Ready-made prefabs and the scene's own, to use, copy or build on
       return {{"builtin", builtinPrefabs()},

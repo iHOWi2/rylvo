@@ -134,6 +134,38 @@ with tempfile.TemporaryDirectory() as tmp:
         other = run('build', str(game / 'game.json'), str(tmp / ('dist/' + clash)), '--name', clash)
         assert Path(other['executable']).name.startswith(Path(clash).stem), other
 
+    # The icon op shows the launcher and window icon: generated from the title, or your own.
+    def icon(scene, size=64):
+        (game / 'icon-test.json').write_text(json.dumps(scene), encoding='utf-8')
+        out = subprocess.run([exe, 'serve', str(game / 'icon-test.json')], capture_output=True, text=True,
+                             encoding='utf-8', input=json.dumps({'op': 'icon', 'size': size}) + '\n')
+        reply = json.loads(out.stdout)
+        assert reply['ok'], reply
+        data = base64.b64decode(reply['result']['png'])
+        return reply['result'], data
+    base_scene = {'camera': [0, 3, 12], 'entities': {}}
+    made, png1 = icon(dict(base_scene, game={'title': 'Harbour'}))
+    assert made['generated'] and made['size'] == 64 and png1[:8] == b'\x89PNG\r\n\x1a\n'
+    _, png2 = icon(dict(base_scene, game={'title': 'Harbour', 'icon_text': 'HB', 'icon_color': [0.1, 0.2, 0.3]}))
+    _, png3 = icon(dict(base_scene, game={'title': 'Harbour'}))
+    assert png2 != png1 and png3 == png1  # Changed by icon_text/icon_color; the same title gives the same icon
+    (game / 'logo.svg').write_text('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10">'
+                                   '<rect width="20" height="10" fill="#00ff00"/></svg>', encoding='utf-8')
+    own, _ = icon(dict(base_scene, game={'title': 'Harbour', 'icon': 'logo.svg'}), size=32)
+    assert not own['generated'] and own['size'] == 32
+    for field, value, words in [('icon_text', '', '1 to 3'), ('icon_text', 'ABCD', '1 to 3'),
+                                ('icon_color', [2, 0, 0], 'from 0 to 1')]:
+        (game / 'bad-icon.json').write_text(json.dumps(dict(base_scene, game={'title': 'X', field: value})),
+                                            encoding='utf-8')
+        out = json.loads(subprocess.run([exe, 'inspect', str(game / 'bad-icon.json')], capture_output=True,
+                                        text=True, encoding='utf-8').stdout)
+        assert not out['ok'] and out['error'].startswith('game.' + field) and words in out['error'], out
+    (game / 'bad-icon.json').write_text(json.dumps(dict(base_scene, game={'title': 'X', 'icon': 'logo.svg',
+                                                                          'icon_text': 'A'})), encoding='utf-8')
+    out = json.loads(subprocess.run([exe, 'inspect', str(game / 'bad-icon.json')], capture_output=True, text=True,
+                                    encoding='utf-8').stdout)
+    assert not out['ok'] and 'generated icon' in out['error'], out
+
     # Game settings are validated.
     for bad, text in (({'id': 'MyGame'}, 'game.id'), ({'version': 'one'}, 'game.version'),
                       ({'window': [100, 100]}, 'game.window'), ({'orientation': 'sideways'}, 'game.orientation'),

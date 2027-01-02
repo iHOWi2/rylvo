@@ -20,6 +20,10 @@ struct Font {
   float lineHeight(float size) const { return (ascent - descent + gap) * size / base; }
 };
 const Font &builtinFont(const std::string &name); // "body" (Rubik) or "display" (Russo One)
+// The game's icon as a size x size picture: game.icon fitted into the square, or a generated
+// tile with the title's first letter (game.icon_text, game.icon_color) when there is no icon.
+Pixels gameIcon(const World &world, int size);
+std::array<float, 3> iconColour(const Game &game);
 std::shared_ptr<const Font> loadFont(const std::filesystem::path &file);
 std::vector<uint32_t> codepoints(const std::string &utf8);
 
