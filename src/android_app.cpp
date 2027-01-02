@@ -303,9 +303,13 @@ struct App {
     if (left >= 1) {
       try {
         auto events = advanceWorld(physics, world, int(left));
-        for (const auto &e : events.value("triggers", Json::array())) // Readable with adb logcat
+        for (const auto &e : events.value("triggers", Json::array())) { // Readable with adb logcat
           LOG("trigger %s %s %s", e["trigger"].get<std::string>().c_str(),
               e["event"].get<std::string>().c_str(), e["entity"].get<std::string>().c_str());
+          for (const auto &error : e.value("errors", Json::array()))
+            LOG("trigger %s action failed: %s", e["trigger"].get<std::string>().c_str(),
+                error.get<std::string>().c_str());
+        }
       } catch (const Error &error) { // Leaving the world stops motion; the game keeps running
         LOG("%s", error.what());
       }

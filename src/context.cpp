@@ -1,6 +1,8 @@
 #ifdef __ANDROID__
 #include <EGL/egl.h>
+#ifdef RYLVO_ANDROID_APP
 #include <android/native_window.h>
+#endif
 #endif
 #define GLAD_GL_IMPLEMENTATION
 #include "context.hpp"
@@ -94,6 +96,7 @@ Context::Context(bool visible) {
     }
   }
 }
+#ifdef RYLVO_ANDROID_APP // Window surfaces: only the app has a window (and libandroid)
 bool Context::attach(ANativeWindow *window) {
   detach();
   EGLint format = 0;
@@ -133,8 +136,11 @@ int Context::height() const {
     EGL(QuerySurface)(display, windowSurface, EGL_HEIGHT, &h);
   return h;
 }
+#endif
 Context::~Context() {
+#ifdef RYLVO_ANDROID_APP
   detach();
+#endif
   EGL(MakeCurrent)(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
   EGL(DestroySurface)(display, surface);
   EGL(DestroyContext)(display, context);

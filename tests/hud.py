@@ -117,6 +117,16 @@ with tempfile.TemporaryDirectory() as tmp:
         assert held['jump']['pressed'] is True and held['stick']['deflection'] == [1, .5]
         s('input', actions={}, frames=0)
         assert s('inspect')['hud'] == hud
+        # Buttons and joysticks are round: one given side sizes the other (never a zero area).
+        sized = {'elements': {'j1': {'type': 'joystick', 'width': 220}, 'j2': {'type': 'joystick', 'height': 180},
+                              'j3': {'type': 'joystick'}, 'b1': {'type': 'button', 'action': 'jump', 'height': 90},
+                              'b2': {'type': 'button', 'action': 'jump', 'width': 100, 'height': 60}}}
+        s('patch', data={'hud': None})  # Replace, do not merge
+        s('patch', data={'hud': sized})
+        rects = {name: e['rect'][2:] for name, e in s.layout().items()}
+        assert rects == {'j1': [220, 220], 'j2': [180, 180], 'j3': [240, 240], 'b1': [90, 90], 'b2': [100, 60]}, rects
+        s('patch', data={'hud': None})
+        s('patch', data={'hud': hud})
 
         # Validation names the field.
         for bad, text in (({'elements': {'a': {'type': 'dial'}}}, 'hud.elements.a.type'),

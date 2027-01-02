@@ -31,7 +31,7 @@ Sizes and offsets are **HUD pixels in a 1080-pixel-tall screen**, so a layout lo
 | `panel` | `width` × `height`: a framed background |
 | `crosshair` | `shape` dot, cross or circle; `size` (28); centred by default |
 | `button` | `action` (a control action), `label` or `icon` (PNG, JPEG or SVG), `tint`, `width` (120, round); lights up while the action is held |
-| `joystick` | `action_x` / `action_y` (move_x / move_y), `width` (240); the knob shows the deflection |
+| `joystick` | `action_x` / `action_y` (move_x / move_y), `width` (240); the knob shows the deflection (one given side sizes the other) |
 
 **Templates** in `text`, `label`, `value` and `visible`: `{tick}`, `{time}` (m:ss), `{seconds}`, `{id.meta.key}` (nested keys with dots), `{id.position.x}`, `{id.velocity.y}`, `{id.speed}`, and `{anything|fallback}`. Trigger actions that change `meta` (scores, health, keys) update the HUD on the next frame.
 
