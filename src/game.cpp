@@ -147,10 +147,41 @@ struct Collector {
         e["sound"]["file"].is_string())
       add(e["sound"]["file"].get<std::string>(), why + ".sound");
   }
+  Json prefabs = Json::object(); // The scene's prefabs as loaded, for patches and levels
+  // A prefab definition and its parts (a spawn or patch may use any prefab, so all ship).
+  void prefab(const Json &def, const std::string &why) {
+    if (!def.is_object())
+      return;
+    entity(def, why);
+    if (def.contains("parts") && def["parts"].is_object())
+      for (const auto &[name, p] : def["parts"].items())
+        prefab(p, why + ".parts." + name);
+  }
   void scene(const Json &s, const std::string &where) {
-    if (s.contains("entities") && s["entities"].is_object())
-      for (const auto &[id, e] : s["entities"].items())
-        entity(e, where + "entities." + id);
+    Json local = prefabs;
+    if (s.contains("prefabs") && s["prefabs"].is_object()) {
+      for (const auto &[name, def] : s["prefabs"].items())
+        if (def.is_string())
+          add(def.get<std::string>(), where + "prefabs." + name);
+      try {
+        local.update(loadPrefabs(s["prefabs"], folder));
+      } catch (const std::exception &) { // Reported by add() or by loading the scene
+      }
+      for (const auto &[name, def] : local.items())
+        prefab(def, where + "prefabs." + name);
+    }
+    if (s.contains("entities") && s["entities"].is_object()) {
+      bool done = false;
+      try { // With prefabs applied and parts made entities: their assets ship too
+        for (const auto &x : expandPrefabs(s["entities"], local))
+          entity(x.json, where + "entities." + x.id);
+        done = true;
+      } catch (const std::exception &) {
+      }
+      if (!done)
+        for (const auto &[id, e] : s["entities"].items())
+          entity(e, where + "entities." + id);
+    }
     if (s.contains("sky") && s["sky"].is_object() && s["sky"].contains("hdri"))
       add(s["sky"]["hdri"].get<std::string>(), where + "sky.hdri");
     if (s.contains("grade") && s["grade"].is_object() && s["grade"].contains("lut"))
@@ -161,6 +192,8 @@ struct Collector {
 
 Json sceneFiles(const World &world) {
   Collector c{world.folder, {}, {}};
+  if (!world.prefabs.is_null())
+    c.prefabs = world.prefabs;
   // Scenes reached by goto actions ship too, with everything they use. The first scene is
   // shipped again under its own name when a later one goes back to it (builds rename it).
   std::set<std::string> seen;

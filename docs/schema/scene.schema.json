@@ -574,6 +574,19 @@
     },
     "entity": {
       "additionalProperties": false,
+      "anyOf": [
+        {
+          "required": [
+            "kind",
+            "position"
+          ]
+        },
+        {
+          "required": [
+            "prefab"
+          ]
+        }
+      ],
       "dependentRequired": {
         "angular_velocity": [
           "body"
@@ -1006,9 +1019,28 @@
           "minLength": 1,
           "type": "string"
         },
+        "parts": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": "Entities attached to this one, named OWNER.PART (torch.flame): the prefab's parts with changes, new parts, or null to drop one. Positions are relative to the owner.",
+          "type": "object"
+        },
         "position": {
           "$ref": "#/$defs/point",
           "description": "Base point of the entity in world units (about metres)."
+        },
+        "prefab": {
+          "description": "Made from this prefab (a scene prefab or builtin:NAME; the prefabs op lists them): the entity's own fields override the prefab's. Saved scenes keep the prefab and only what differs, so changing the prefab changes every instance.",
+          "minLength": 1,
+          "type": "string"
         },
         "rotation": {
           "default": [
@@ -1370,10 +1402,6 @@
           "type": "number"
         }
       },
-      "required": [
-        "kind",
-        "position"
-      ],
       "then": {
         "required": [
           "asset"
@@ -2545,6 +2573,23 @@
       "maximum": 89,
       "minimum": -89,
       "type": "number"
+    },
+    "prefabs": {
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "description": "An entity template: any entity fields, parts, and prefab to build on another (builtin:crate)",
+            "type": "object"
+          },
+          {
+            "description": "A .json file with one template (shared by levels); paths in it are relative to the file",
+            "type": "string"
+          }
+        ]
+      },
+      "description": "Reusable entity templates. Entities and spawn actions use them with \"prefab\": NAME; ready-made ones are builtin:crate, builtin:buoy, builtin:coin, builtin:rock_pile, builtin:campfire, builtin:fountain, builtin:lookout (the prefabs op shows them).",
+      "maxProperties": 256,
+      "type": "object"
     },
     "roll": {
       "default": 0,

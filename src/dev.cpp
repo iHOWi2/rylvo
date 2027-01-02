@@ -207,15 +207,8 @@ Json DevServer::handle(const Json &cmd, World &world, Physics &physics, int widt
             {"width", width},
             {"height", height},
             {"events", next}};
-  if (op == "inspect") {
-    auto state = world.snapshot();
-    if (!cmd.contains("id"))
-      return state;
-    auto id = cmd["id"].get<std::string>();
-    if (!state["entities"].contains(id))
-      throw Error("not_found", "unknown entity: " + id);
-    return state["entities"][id];
-  }
+  if (op == "inspect")
+    return cmd.contains("id") ? world.entityJson(cmd["id"].get<std::string>()) : world.snapshot();
   if (op == "eval")
     return {{"value", evaluate(cmd.at("expr").get<std::string>(), world)}};
   if (op == "hud")

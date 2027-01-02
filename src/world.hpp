@@ -182,6 +182,18 @@ struct ClipPlayback {
   bool loop = true;
   bool operator==(const ClipPlayback &) const = default;
 };
+// An entity as a scene declares it, with its prefab applied and its parts made entities.
+struct Expanded {
+  std::string id, path, prefab, owner, part; // owner/part: for parts, the entity they belong to
+  Json json, base;                           // base: the prefab alone (null: no prefab)
+  std::vector<std::string> templateParts;    // Parts the prefab gives
+};
+// Ready-made prefabs (builtin:NAME), scene prefabs (objects or files) and expansion.
+const Json &builtinPrefabs();
+Json loadPrefabs(const Json &j, const std::filesystem::path &folder);
+std::vector<Expanded> expandPrefabs(const Json &entities, const Json &prefabs);
+// The smallest JSON Merge Patch that turns base into full.
+Json prefabDiff(const Json &base, const Json &full);
 struct Entity {
   std::string kind;
   Vec position, velocity, color;
@@ -201,11 +213,15 @@ struct Entity {
   std::optional<uint32_t> variant;
   std::optional<Sound> sound;
   std::optional<Character> character;
-  std::string parent; // Entity this one is attached to; position/rotation are then relative
-  Vec local;          // Position in the parent's frame (parented entities)
-  Quat localRotation; // Rotation relative to the parent
-  Json material;      // Model material override (null: the model's own materials)
-  std::string key;    // Key of the model in World::models: the asset, plus the material if any
+  std::string parent;      // Entity this one is attached to; position/rotation are then relative
+  Vec local;               // Position in the parent's frame (parented entities)
+  Quat localRotation;      // Rotation relative to the parent
+  Json material;           // Model material override (null: the model's own materials)
+  std::string key;         // Key of the model in World::models: the asset, plus the material if any
+  std::string prefab = {}; // Prefab it was made from (saved as a reference)
+  std::string owner = {}, part = {};           // A part of owner, named part (id owner.part)
+  std::vector<std::string> templateParts = {}; // Parts its prefab gives
+  std::shared_ptr<const Entity> base = {};     // Its prefab alone, for saving only what differs
   // Full orientation, including the legacy model yaw.
   Quat orientation() const { return kind == "model" ? rotation * yawQuat(yaw) : rotation; }
   // Entities that change position over time; they are redrawn every tick.
@@ -370,6 +386,12 @@ struct World {
   Json change = {};                 // A scene change asked for this tick (restart, goto, load_game)
   // Replaces the world as a pending change asks, at the end of a tick; reports it in events.
   void applyChange(Json &events);
+  Json prefabs = {};      // The scene's prefabs as loaded (files read); null: none
+  Json prefabSource = {}; // As the scene wrote them (file names kept)
+  // One entity as JSON with every field (parts too), for inspect.
+  Json entityJson(const std::string &id) const;
+  // Removes an entity from a scene snapshot; a part is removed through its owner's parts.
+  void removeFrom(Json &scene, const std::string &id) const;
   // Places parented entities from their parents (called by animate).
   void resolveParents();
   CameraBasis basis() const { return cameraBasis(yaw, pitch, roll); }

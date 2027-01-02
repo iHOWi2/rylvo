@@ -89,6 +89,7 @@ const std::map<std::string, std::vector<std::string>> &operations() {
         "supersample", "audio", "input", "hud"}},
       {"hud", {"width", "height"}},
       {"files", {}},
+      {"prefabs", {}},
       {"eval", {"expr"}},
       {"listen", {"file", "id", "seconds", "spectrogram", "save"}},
       {"input", {"actions", "frames", "look", "sequence", "hold"}},
@@ -880,6 +881,13 @@ struct Session {
     world = World::parse(next, world.folder, &world);
     changed();
   }
+  // Parts are named after their owner and made from its prefab: they cannot be renamed or copied.
+  void partOf(const std::string &id, const std::string &op) const {
+    const auto &e = world.entities.at(id);
+    if (!e.owner.empty())
+      throw Error("conflict", "id: " + id + " is a part of " + e.owner + "; " + op +
+                                  " the owner, or add parts under entities." + e.owner + ".parts");
+  }
   std::string entityId(const Json &cmd, const char *key) {
     auto id = text(cmd, key);
     if (!world.entities.contains(id))
@@ -928,6 +936,7 @@ struct Session {
     }
     if (op == "duplicate") {
       auto id = entityId(cmd, "id");
+      partOf(id, "duplicate");
       auto copy = text(cmd, "as");
       if (world.entities.contains(copy))
         throw Error("conflict", "as: entity " + copy + " already exists");
@@ -935,7 +944,7 @@ struct Session {
       auto entity = next["entities"][id];
       if (cmd.contains("offset")) {
         auto offset = point(cmd["offset"], "offset");
-        auto p = entity["position"];
+        auto p = entity.value("position", Json::array({0, 0, 0})); // Left out when as the prefab
         entity["position"] = {p[0].get<float>() + offset.x, p[1].get<float>() + offset.y,
                               p[2].get<float>() + offset.z};
       }
@@ -952,44 +961,64 @@ struct Session {
       for (const auto &id : ids) {
         if (!id.is_string() || !world.entities.contains(id.get<std::string>()))
           throw Error("not_found", "ids: unknown entity " + id.dump());
-        next["entities"].erase(id.get<std::string>());
+        world.removeFrom(next, id.get<std::string>()); // A part: through its owner's parts
       }
+      // What will exist afterwards, parts included (they are made from their owners' prefabs).
+      std::set<std::string> alive;
+      for (const auto &x : expandPrefabs(next["entities"],
+                                         world.prefabs.is_null() ? Json::object() : world.prefabs))
+        alive.insert(x.id);
       // Say who still points at a removed entity instead of failing on the reference.
       auto used = [&](const std::string &where) {
         throw Error("conflict", "ids: an entity is still used by " + where +
                                     "; change or remove that reference in the same batch");
       };
       if (next.contains("look_at") && next["look_at"].is_string() &&
-          !next["entities"].contains(next["look_at"].get<std::string>()))
+          !alive.contains(next["look_at"].get<std::string>()))
         used("look_at");
       if (next.contains("controls") && next["controls"].contains("player") &&
-          !next["entities"].contains(next["controls"]["player"].get<std::string>()))
+          !alive.contains(next["controls"]["player"].get<std::string>()))
         used("controls.player");
-      if (next.contains("follow") &&
-          !next["entities"].contains(next["follow"]["id"].get<std::string>()))
+      if (next.contains("follow") && !alive.contains(next["follow"]["id"].get<std::string>()))
         used("follow.id");
       if (next.contains("animation") && next["animation"].contains("entities"))
         for (const auto &[key, track] : next["animation"]["entities"].items())
-          if (!next["entities"].contains(key))
+          if (!alive.contains(key))
             used("animation.entities." + key);
       for (const auto &[key, other] : next["entities"].items())
-        if (other.contains("parent") &&
-            !next["entities"].contains(other["parent"].get<std::string>()))
+        if (other.contains("parent") && !alive.contains(other["parent"].get<std::string>()))
           used("entities." + key + ".parent");
       if (next.contains("triggers"))
         for (const auto &[key, trigger] : next["triggers"].items())
           if (trigger.contains("who") && trigger["who"].contains("ids"))
             for (const auto &item : trigger["who"]["ids"])
-              if (!next["entities"].contains(item.get<std::string>()))
+              if (!alive.contains(item.get<std::string>()))
                 used("triggers." + key + ".who.ids");
       adopt(next);
       return {{"removed", ids}, {"entities", world.entities.size()}};
     }
     if (op == "rename") {
       auto id = entityId(cmd, "id");
+      partOf(id, "rename");
       auto to = text(cmd, "to");
       if (world.entities.contains(to))
         throw Error("conflict", "to: entity " + to + " already exists");
+      // An id after the rename: the entity itself, or one of its parts (OWNER.PART).
+      auto renamed = [&](const Json &v) -> std::optional<std::string> {
+        if (!v.is_string())
+          return std::nullopt;
+        auto s = v.get<std::string>();
+        if (s == id)
+          return to;
+        if (s.rfind(id + ".", 0) == 0 && world.entities.contains(s)) {
+          for (auto at = s; !world.entities.at(at).owner.empty();) {
+            at = world.entities.at(at).owner;
+            if (at == id)
+              return to + s.substr(id.size());
+          }
+        }
+        return std::nullopt;
+      };
       auto next = scene();
       next["entities"][to] = next["entities"][id];
       keepShape(next["entities"][to], id);
@@ -1002,10 +1031,11 @@ struct Session {
         for (auto &[key, trigger] : next["triggers"].items())
           if (trigger.contains("who") && trigger["who"].contains("ids"))
             for (auto &item : trigger["who"]["ids"])
-              if (item == id)
-                item = to;
-      if (next.contains("controls") && next["controls"].value("player", std::string()) == id)
-        next["controls"]["player"] = to;
+              if (auto r = renamed(item))
+                item = *r;
+      if (next.contains("controls") && next["controls"].contains("player"))
+        if (auto r = renamed(next["controls"]["player"]))
+          next["controls"]["player"] = *r;
       if (next.contains("triggers")) // Literal targets of actions ($entity and the like stay)
         for (auto &[key, trigger] : next["triggers"].items())
           eachAction(trigger["actions"], [&](Json &action) { // Nested if/after lists too
@@ -1015,10 +1045,10 @@ struct Session {
             if (it == action.end())
               return;
             auto &v = it.value();
-            if (it.key() == "remove" && v == id)
-              v = to;
-            else if (it.key() != "spawn" && v.is_object() && v.contains("id") && v["id"] == id)
-              v["id"] = to;
+            if (it.key() == "remove" && renamed(v))
+              v = *renamed(v);
+            else if (it.key() != "spawn" && v.is_object() && v.contains("id") && renamed(v["id"]))
+              v["id"] = *renamed(v["id"]);
             else if (it.key() == "spawn" && v.is_object() && v.contains("entity") &&
                      v["entity"].is_object() && v["entity"].value("parent", std::string()) == id)
               v["entity"]["parent"] = to; // Spawned children of the renamed entity
@@ -1036,10 +1066,12 @@ struct Session {
                 out += text.substr(from, at - from) + "{" + to + ".";
               element[field] = out + text.substr(from);
             }
-      if (next.contains("look_at") && next["look_at"] == id)
-        next["look_at"] = to;
-      if (next.contains("follow") && next["follow"]["id"] == id)
-        next["follow"]["id"] = to;
+      if (next.contains("look_at"))
+        if (auto r = renamed(next["look_at"]))
+          next["look_at"] = *r;
+      if (next.contains("follow"))
+        if (auto r = renamed(next["follow"]["id"]))
+          next["follow"]["id"] = *r;
       if (next.contains("animation") && next["animation"].contains("entities") &&
           next["animation"]["entities"].contains(id)) {
         next["animation"]["entities"][to] = next["animation"]["entities"][id];
@@ -1186,14 +1218,13 @@ struct Session {
       return list;
     }
     if (op == "inspect") {
-      auto state = world.snapshot();
       if (!cmd.contains("id"))
-        return state;
-      auto id = text(cmd, "id");
-      if (!state["entities"].contains(id))
-        throw Error("not_found", "unknown entity: " + id);
-      return state["entities"][id];
+        return world.snapshot();
+      return world.entityJson(text(cmd, "id")); // A part too, with its prefab applied
     }
+    if (op == "prefabs") // Ready-made prefabs and the scene's own, to use, copy or build on
+      return {{"builtin", builtinPrefabs()},
+              {"scene", world.prefabs.is_null() ? Json::object() : world.prefabs}};
     if (op == "assets") {
       auto models = Json::object();
       for (auto &[name, model] : world.models)

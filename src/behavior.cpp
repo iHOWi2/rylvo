@@ -707,7 +707,16 @@ void World::runActions(Json actions, const std::string &entity, const std::strin
           throw Error("limit", "meta is limited to 16 KiB");
         e.meta = meta;
       } else if (verb == "remove") {
-        patchScene({{"entities", {{v.get<std::string>(), nullptr}}}});
+        auto id = v.get<std::string>();
+        if (!entities.contains(id))
+          throw Error("not_found", "unknown entity " + id);
+        // A JSON Merge Patch: null for the entity, or null in its owner's parts for a part.
+        Json removal = {{"entities", Json::object()}};
+        if (entities.at(id).owner.empty())
+          removal["entities"][id] = nullptr;
+        else
+          removeFrom(removal, id);
+        patchScene(removal);
       } else if (verb == "spawn") {
         auto newId = v["id"].get<std::string>();
         if (entities.contains(newId))

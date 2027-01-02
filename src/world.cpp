@@ -703,10 +703,10 @@ int integer(const Json &v, int lo, int hi, const std::string &path) {
 }
 
 World World::parse(const Json &j, const fs::path &folder, const World *cache) {
-  fields(j, {"camera", "yaw",       "pitch",    "roll",      "sun",     "daylight",
-             "fov",    "seed",      "tick",     "landscape", "physics", "weather",
-             "sky",    "grade",     "triggers", "controls",  "hud",     "look_at",
-             "follow", "animation", "entities", "game",      "vars",    "timers"},
+  fields(j, {"camera",   "yaw",      "pitch",     "roll",    "sun",     "daylight",  "fov",
+             "seed",     "tick",     "landscape", "physics", "weather", "sky",       "grade",
+             "triggers", "controls", "hud",       "look_at", "follow",  "animation", "entities",
+             "game",     "vars",     "timers",    "prefabs"},
          "");
   auto landscape = optional(j, "landscape");
   if (landscape && !landscape->is_boolean())
@@ -757,18 +757,41 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
   if (w.camera.y < 0.1f)
     bad("camera[1]", "must be at least 0.1 (the camera must stay above the water)");
   const std::string root;
+  if (auto prefabs = optional(j, "prefabs")) {
+    w.prefabSource = *prefabs;
+    w.prefabs = loadPrefabs(*prefabs, folder);
+  }
   const auto &items = need(j, "entities", root);
   if (!items.is_object())
     bad("entities", "expected object of named entities");
-  if (items.size() > 512)
-    throw Error("limit", "entities: at most 512 entities");
+  // Prefabs applied and parts made entities (OWNER.PART), in the order they were declared.
+  auto expanded = expandPrefabs(items, w.prefabs.is_null() ? Json::object() : w.prefabs);
+  if (expanded.size() > 512)
+    throw Error("limit", "entities: at most 512 entities, parts included");
   int islands = 0;
   size_t bytes = 0;
-  for (const auto &[name, object] : items.items()) {
-    auto path = "entities." + name;
+  for (const auto &x : expanded) {
+    const auto &name = x.id;
+    const auto &path = x.path;
     if (name.empty() || name.size() > 64)
-      bad(path, "entity id must be 1-64 bytes");
-    w.entities.emplace(name, entity(object, path));
+      bad(path, "entity id must be 1-64 bytes" +
+                    std::string(x.owner.empty() ? "" : " (a part's id is OWNER.PART)"));
+    {
+      Entity made = entity(x.json, path);
+      made.prefab = x.prefab, made.owner = x.owner, made.part = x.part;
+      made.templateParts = x.templateParts;
+      if (x.base.is_object()) // The prefab alone; if it is not a whole entity, all is saved
+        try {
+          Json base = x.base;
+          if (!x.owner.empty())
+            base["parent"] = x.owner;
+          if (!base.contains("position")) // Prefabs are placed by their instances
+            base["position"] = {0, 0, 0};
+          made.base = std::make_shared<const Entity>(entity(base, path));
+        } catch (const Error &) {
+        }
+      w.entities.emplace(name, std::move(made));
+    }
     const auto &e = w.entities.at(name);
     const auto &kind = e.kind;
     auto loadModel = [&](const std::string &key, const std::string &field, auto make) {
@@ -976,8 +999,10 @@ World World::parse(const Json &j, const fs::path &folder, const World *cache) {
 }
 
 Json World::snapshot(const fs::path &output) const {
-  auto objects = Json::object();
-  for (const auto &[id, e] : entities) {
+  // Every field of one entity.
+  auto full = [&](const Entity &e) {
+    Json objects = Json::object();
+    const std::string id = "entity";
     objects[id] = {{"kind", e.kind},
                    {"position", e.parent.empty() ? e.position : e.local},
                    {"velocity", e.velocity},
@@ -1039,7 +1064,37 @@ Json World::snapshot(const fs::path &output) const {
       objects[id]["asset"] = path.generic_string();
       objects[id]["yaw"] = e.yaw;
     }
-  }
+    return objects[id];
+  };
+  // Prefab instances keep their prefab and only what differs from it; parts are saved inside their
+  // owner (changed, added or removed ones), so editing a prefab updates every instance.
+  std::function<Json(const std::string &, const Entity &)> save = [&](const std::string &id,
+                                                                      const Entity &e) {
+    Json j = full(e);
+    if (e.base)
+      j = prefabDiff(full(*e.base), j);
+    if (!e.owner.empty())
+      j.erase("parent");
+    if (!e.prefab.empty())
+      j["prefab"] = e.prefab;
+    Json parts = Json::object();
+    for (const auto &name : e.templateParts)
+      if (!entities.contains(id + "." + name))
+        parts[name] = nullptr;
+    for (const auto &[pid, p] : entities)
+      if (p.owner == id) {
+        Json pj = save(pid, p);
+        if (!pj.empty() || !p.base)
+          parts[p.part] = pj;
+      }
+    if (!parts.empty())
+      j["parts"] = parts;
+    return j;
+  };
+  auto objects = Json::object();
+  for (const auto &[id, e] : entities)
+    if (e.owner.empty())
+      objects[id] = save(id, e);
   Json scene = {{"camera", camera},   {"yaw", yaw},   {"sun", sun},   {"daylight", daylight},
                 {"fov", fov},         {"seed", seed}, {"tick", tick}, {"landscape", landscape},
                 {"entities", objects}};
@@ -1047,6 +1102,32 @@ Json World::snapshot(const fs::path &output) const {
     scene[key] = value;
   if (!vars.empty())
     scene["vars"] = vars;
+  if (!prefabSource.is_null()) {
+    scene["prefabs"] = prefabSource;
+    if (!output.empty()) { // Saved elsewhere: prefab files and the files prefabs name move along
+      auto to = fs::absolute(output).parent_path();
+      std::function<void(Json &)> move = [&](Json &e) {
+        if (!e.is_object())
+          return;
+        if (e.contains("asset") && e["asset"].is_string() &&
+            !builtinAsset(e["asset"].get<std::string>()))
+          e["asset"] = relocateMaterial(e["asset"], folder, to);
+        if (e.contains("material") && (e["material"].is_string() || e["material"].is_object()))
+          e["material"] = relocateMaterial(e["material"], folder, to);
+        if (e.contains("sound") && e["sound"].is_object() && e["sound"].contains("file") &&
+            e["sound"]["file"].is_string())
+          e["sound"]["file"] = relocateMaterial(e["sound"]["file"], folder, to);
+        if (e.contains("parts") && e["parts"].is_object())
+          for (auto &[name, part] : e["parts"].items())
+            move(part);
+      };
+      for (auto &[name, def] : scene["prefabs"].items())
+        if (def.is_string())
+          def = relocateMaterial(def, folder, to);
+        else
+          move(def);
+    }
+  }
   if (!triggers.empty())
     scene["triggers"] = triggerSnapshot(*this);
   if (!timers.empty())
@@ -1209,5 +1290,50 @@ void save(const std::string &path, const Json &j) {
     out.close();
     return bool(out);
   });
+}
+
+Json World::entityJson(const std::string &id) const {
+  auto state = snapshot();
+  if (state["entities"].contains(id))
+    return state["entities"][id];
+  auto it = entities.find(id);
+  if (it == entities.end())
+    throw Error("not_found", "unknown entity: " + id);
+  // A part: its owner's saved form, then down the parts to this one, with the prefab applied.
+  std::vector<std::string> chain{id};
+  while (!entities.at(chain.back()).owner.empty())
+    chain.push_back(entities.at(chain.back()).owner);
+  Json scene = {{"entities", {{chain.back(), state["entities"][chain.back()]}}}};
+  for (const auto &x :
+       expandPrefabs(scene["entities"], prefabs.is_null() ? Json::object() : prefabs))
+    if (x.id == id) {
+      Json out = x.json;
+      out["part_of"] = it->second.owner;
+      return out;
+    }
+  throw Error("not_found", "unknown entity: " + id);
+}
+
+void World::removeFrom(Json &scene, const std::string &id) const {
+  auto it = entities.find(id);
+  if (it == entities.end() || it->second.owner.empty()) {
+    scene["entities"].erase(id);
+    return;
+  }
+  // A part: null in the parts of its owner (found through the owners up to the top).
+  std::vector<std::string> chain{id};
+  while (!entities.at(chain.back()).owner.empty())
+    chain.push_back(entities.at(chain.back()).owner);
+  Json *node = &scene["entities"][chain.back()];
+  for (size_t i = chain.size() - 1; i-- > 0;) {
+    auto &parts = (*node)["parts"];
+    if (!parts.is_object())
+      parts = Json::object();
+    node = &parts[entities.at(chain[i]).part];
+    if (i == 0)
+      *node = nullptr;
+    else if (!node->is_object())
+      *node = Json::object();
+  }
 }
 } // namespace rylvo
