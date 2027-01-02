@@ -2,7 +2,15 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.21.0 · unreleased
+## 0.22.0 · unreleased
+
+### Added
+- Levels: `restart` (the scene again from its file) and `goto` (another scene file in the same folder), both with `keep` to carry variables over. They happen at the end of the tick, one per tick, reported as `scene` events and undone with the step.
+- Saved games: `save_game`, `load_game` (with `keep`), `delete_save` and `saved(slot)` in expressions. Saves go to the user's data folder in `rylvo play` and built games, to the app's private storage on Android (kept across updates), to `saves/` beside the scene in `serve`; `--saves DIR` picks another folder. Written whole or not at all.
+- `files` and `rylvo build` follow `goto`: every reachable level ships with what it uses (the first scene also under its own name when a level goes back to it).
+- tests/levels.py (in CI).
+
+## 0.21.0
 
 Game logic, the next step after the game-creation report (REPORT-GAME-CREATION-0.20.0-5facccc): rules that needed workarounds with meta and patches are now written directly.
 

@@ -36,7 +36,8 @@ Kind "sound" entities play files or synthesized sounds; "listen" describes what 
 "controls" with a "character" player make scenes playable; "input" moves and looks like a player.
 "hud" draws themed text, bars, crosshairs and buttons over frames; the hud op reads the layout.
 "vars" hold game variables; triggers with "when"/"every" and set/if/after/log actions are the game rules;
-eval works out an expression (skill rylvo-logic).
+goto/restart change levels and save_game/load_game keep progress; eval works out an expression
+(skill rylvo-logic).
 "files" lists what a scene uses; "game" holds title, window and icon for builds."""
 
 

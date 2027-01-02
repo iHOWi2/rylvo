@@ -27,7 +27,7 @@ dist/MyGame.zip        the same folder, for sharing (deterministic: same input, 
 
 ## What gets shipped
 
-The `files` op lists every file the scene uses and what uses it: models (with the buffers and textures a .gltf names; a whole fetched package when the model comes from one), materials and their images, sound files, the HDRI sky, the LUT, HUD images, icons and fonts, files named by trigger spawns and patches, the game icon, and the CREDITS.md files of the asset folders they come from. Files are copied into the same relative place, so nothing in the scene needs rewriting. A file that is missing or lies outside the scene folder stops the build before anything is written; the build is assembled beside the destination and moved into place only when complete. An existing non-empty destination is kept unless `--force`.
+The `files` op lists every file the scene uses (and the other levels its `goto` actions reach, with their files) and what uses it: models (with the buffers and textures a .gltf names; a whole fetched package when the model comes from one), materials and their images, sound files, the HDRI sky, the LUT, HUD images, icons and fonts, files named by trigger spawns and patches, the game icon, and the CREDITS.md files of the asset folders they come from. Files are copied into the same relative place, so nothing in the scene needs rewriting. A file that is missing or lies outside the scene folder stops the build before anything is written; the build is assembled beside the destination and moved into place only when complete. An existing non-empty destination is kept unless `--force`.
 
 ## Options
 

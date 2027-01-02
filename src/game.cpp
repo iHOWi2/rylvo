@@ -1,6 +1,8 @@
 #include "world.hpp"
 #include <algorithm>
 #include <fstream>
+#include <set>
+#include <functional>
 #include <regex>
 
 namespace rylvo {
@@ -159,39 +161,56 @@ struct Collector {
 
 Json sceneFiles(const World &world) {
   Collector c{world.folder, {}, {}};
-  auto s = world.snapshot();
-  c.scene(s, "");
-  if (s.contains("hud")) {
-    const auto &h = s["hud"];
-    auto font = [&](const Json &f, const std::string &why) {
-      if (f.is_string() && f != "body" && f != "display")
-        c.add(f.get<std::string>(), why);
-    };
-    if (h.contains("style") && h["style"].contains("font"))
-      font(h["style"]["font"], "hud.style.font");
-    const Json elements = h.value("elements", Json::object());
-    for (const auto &[name, e] : elements.items()) {
-      for (auto key : {"file", "icon"})
-        if (e.contains(key))
-          c.add(e[key].get<std::string>(), "hud.elements." + name + "." + key);
-      if (e.contains("font"))
-        font(e["font"], "hud.elements." + name + ".font");
+  // Scenes reached by goto actions ship too, with everything they use. The first scene is
+  // shipped again under its own name when a later one goes back to it (builds rename it).
+  std::set<std::string> seen;
+  std::function<void(const Json &, const std::string &)> collect = [&](const Json &s,
+                                                                       const std::string &prefix) {
+    c.scene(s, prefix);
+    if (s.contains("hud")) {
+      const auto &h = s["hud"];
+      auto font = [&](const Json &f, const std::string &why) {
+        if (f.is_string() && f != "body" && f != "display")
+          c.add(f.get<std::string>(), why);
+      };
+      if (h.contains("style") && h["style"].contains("font"))
+        font(h["style"]["font"], prefix + "hud.style.font");
+      const Json elements = h.value("elements", Json::object());
+      for (const auto &[name, e] : elements.items()) {
+        for (auto key : {"file", "icon"})
+          if (e.contains(key))
+            c.add(e[key].get<std::string>(), prefix + "hud.elements." + name + "." + key);
+        if (e.contains("font"))
+          font(e["font"], prefix + "hud.elements." + name + ".font");
+      }
     }
-  }
-  const Json triggers = s.value("triggers", Json::object());
-  auto files = [&](Json actions, const std::string &where) { // Nested if/after lists too
-    eachAction(actions, [&](Json &action) {
-      if (action.contains("spawn"))
-        c.entity(action["spawn"].value("entity", Json()), where + ".spawn");
-      if (action.contains("patch") && action["patch"].is_object())
-        c.scene(action["patch"], where + ".patch.");
-    });
+    const Json triggers = s.value("triggers", Json::object());
+    auto files = [&](Json actions, const std::string &where) { // Nested if/after lists too
+      eachAction(actions, [&](Json &action) {
+        if (action.contains("spawn"))
+          c.entity(action["spawn"].value("entity", Json()), where + ".spawn");
+        if (action.contains("patch") && action["patch"].is_object())
+          c.scene(action["patch"], where + ".patch.");
+        if (action.contains("goto") && action["goto"].is_object() &&
+            action["goto"].value("scene", Json()).is_string()) {
+          auto file = action["goto"]["scene"].get<std::string>();
+          c.add(file, where + ".goto");
+          if (seen.insert(file).second) {
+            std::ifstream in(c.folder / file);
+            Json linked = Json::parse(in, nullptr, false);
+            if (linked.is_object())
+              collect(linked, file + ": ");
+          }
+        }
+      });
+    };
+    for (const auto &[name, t] : triggers.items())
+      files(t.value("actions", Json::array()), prefix + "triggers." + name + ".actions");
+    const Json timers = s.value("timers", Json::array());
+    for (size_t i = 0; i < timers.size(); i++)
+      files(timers[i].value("do", Json::array()), prefix + "timers[" + std::to_string(i) + "].do");
   };
-  for (const auto &[name, t] : triggers.items())
-    files(t.value("actions", Json::array()), "triggers." + name + ".actions");
-  const Json timers = s.value("timers", Json::array());
-  for (size_t i = 0; i < timers.size(); i++)
-    files(timers[i].value("do", Json::array()), "timers[" + std::to_string(i) + "].do");
+  collect(world.snapshot(), "");
   if (!world.game.icon.empty())
     c.add(world.game.icon, "game.icon");
   // Credits beside the assets travel with them.

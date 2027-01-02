@@ -365,6 +365,11 @@ struct World {
                   Json &errors, Json &logs, int depth = 0);
   // Applies a JSON Merge Patch to the scene from inside a tick (inputs held carry over).
   void patchScene(const Json &patch);
+  std::string origin = {};          // The scene's file name in folder (restart; empty: none)
+  std::filesystem::path saves = {}; // Folder of saved games (empty: saving is unavailable)
+  Json change = {};                 // A scene change asked for this tick (restart, goto, load_game)
+  // Replaces the world as a pending change asks, at the end of a tick; reports it in events.
+  void applyChange(Json &events);
   // Places parented entities from their parents (called by animate).
   void resolveParents();
   CameraBasis basis() const { return cameraBasis(yaw, pitch, roll); }

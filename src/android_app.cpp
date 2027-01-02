@@ -287,6 +287,9 @@ struct App {
     auto folder = unpack(app);
     setRoot(folder);
     world = World::parse(rylvo::load((folder / "scene.json").string()), folder);
+    world.origin = "scene.json";
+    // Beside the game folder, which is replaced when the app is updated: saves survive updates.
+    world.saves = fs::path(app->activity->internalDataPath) / "saves";
     loaded = true;
     LOG("playing %s %s", world.game.title.c_str(), world.game.version.c_str());
     orientation();

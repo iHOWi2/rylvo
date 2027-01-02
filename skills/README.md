@@ -9,7 +9,7 @@ Short, task-focused instructions for AI agents, in the [Agent Skills](https://do
 | [rylvo-physics](rylvo-physics/SKILL.md) | Bodies, buoyancy, contacts, determinism |
 | [rylvo-camera-animation](rylvo-camera-animation/SKILL.md) | Pitch, roll, look_at, follow, keyframe tracks |
 | [rylvo-behaviors](rylvo-behaviors/SKILL.md) | Attached entities, trigger zones and actions, wind on bodies |
-| [rylvo-logic](rylvo-logic/SKILL.md) | Variables, expressions, when/every triggers, set/if/after/log actions, the eval op |
+| [rylvo-logic](rylvo-logic/SKILL.md) | Variables, expressions, when/every triggers, set/if/after/log actions, levels and saved games, the eval op |
 | [rylvo-audio](rylvo-audio/SKILL.md) | Sound sources, synthesizer, listen, sound tracks, Freesound |
 | [rylvo-build](rylvo-build/SKILL.md) | Game settings, files op, rylvo build for Windows, Linux and Android |
 | [rylvo-controls](rylvo-controls/SKILL.md) | Player characters, control schemes, bindings, the input op, gameplay videos |
