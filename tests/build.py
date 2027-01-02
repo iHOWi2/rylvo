@@ -128,7 +128,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # which is the data folder beside it (found while writing tests/dev.py).
     (game / 'game.json').write_text(json.dumps({'camera': [0, 3, 12], 'entities': {}}))
     named = run('build', str(game / 'game.json'), str(tmp / 'dist/Named'))
-    assert Path(named['executable']).name in ('game-play', 'game-play.exe'), named
+    assert Path(named['executable']).name in ('game-play', 'game.exe'), named  # game.exe cannot clash
     assert (tmp / 'dist/Named/game/scene.json').is_file()
     for clash in ('licenses', 'README.txt'):
         other = run('build', str(game / 'game.json'), str(tmp / ('dist/' + clash)), '--name', clash)
