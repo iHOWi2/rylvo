@@ -35,6 +35,7 @@ jobs:
           xvfb-run -a python tests/libraries.py build/rylvo --gpu
           xvfb-run -a python tests/grading.py build/rylvo --gpu
           xvfb-run -a python tests/behaviors.py build/rylvo --gpu
+          xvfb-run -a python tests/logic.py build/rylvo
           xvfb-run -a python tests/audio.py build/rylvo --gpu
           xvfb-run -a python tests/controls.py build/rylvo --gpu
           xvfb-run -a python tests/hud.py build/rylvo --gpu
@@ -48,6 +49,7 @@ jobs:
           python tests/libraries.py build/Release/rylvo.exe
           python tests/grading.py build/Release/rylvo.exe
           python tests/behaviors.py build/Release/rylvo.exe
+          python tests/logic.py build/Release/rylvo.exe
           python tests/audio.py build/Release/rylvo.exe
           python tests/controls.py build/Release/rylvo.exe
           python tests/hud.py build/Release/rylvo.exe
@@ -73,6 +75,7 @@ jobs:
           python3 tests/libraries.py build/rylvo
           python3 tests/grading.py build/rylvo
           python3 tests/behaviors.py build/rylvo
+          python3 tests/logic.py build/rylvo
           python3 tests/audio.py build/rylvo
           python3 tests/controls.py build/rylvo
           python3 tests/hud.py build/rylvo
@@ -109,11 +112,11 @@ jobs:
           -DCMAKE_C_FLAGS="-fsanitize=address,undefined,fuzzer-no-link"
           -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined,fuzzer-no-link -fno-sanitize-recover=undefined"
           -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
-      - run: cmake --build build --parallel 4 --target fuzz_world fuzz_model fuzz_svg
-      - name: Fuzz scenes, glTF import and SVG for 2 minutes each
+      - run: cmake --build build --parallel 4 --target fuzz_world fuzz_model fuzz_svg fuzz_expr
+      - name: Fuzz scenes, glTF import, SVG and expressions for 2 minutes each
         run: |
           mkdir -p artifacts
-          for target in world model svg; do
+          for target in world model svg expr; do
             cp -r fuzz/corpus/$target corpus-$target
             build/fuzz_$target -max_total_time=120 -timeout=10 -rss_limit_mb=4096 \
               -artifact_prefix=artifacts/$target- corpus-$target

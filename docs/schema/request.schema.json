@@ -196,6 +196,29 @@
       "additionalProperties": false,
       "properties": {
         "op": {
+          "const": "eval"
+        },
+        "tag": {
+          "description": "Echoed in the reply."
+        },
+        "expr": {
+          "description": "An expression, e.g. \"coins >= 3\" or \"distance(player, coin) < 2\".",
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "op",
+        "expr"
+      ],
+      "type": "object",
+      "title": "eval",
+      "description": "Evaluates a game-logic expression against the scene as it is now (variables, tick, time, entity fields such as player.position.x or coin.meta.value, functions like distance, count, pressed) and returns its value. Check conditions here before writing triggers."
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
           "const": "files"
         },
         "tag": {

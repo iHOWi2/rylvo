@@ -1,4 +1,5 @@
 #include "hud.hpp"
+#include "expr.hpp"
 #include "material.hpp"
 #include <algorithm>
 #include <cmath>
@@ -520,7 +521,18 @@ std::string resolveText(const World &world, const std::string &text) {
         std::string fallback;
         if (auto bar = token.find('|'); bar != std::string::npos)
           fallback = token.substr(bar + 1), token = token.substr(0, bar);
-        out += lookup(world, token).value_or(fallback);
+        // A variable, then a field (tick, time as m:ss, id.meta.key...), then an expression.
+        if (auto var = world.vars.find(token); var != world.vars.end())
+          out += display(var->second);
+        else if (auto found = lookup(world, token))
+          out += *found;
+        else
+          try {
+            auto value = evaluate(token, world);
+            out += value.is_null() ? fallback : display(value);
+          } catch (const std::exception &) {
+            out += fallback;
+          }
         i = end + 1;
         continue;
       }

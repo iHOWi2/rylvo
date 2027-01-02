@@ -306,6 +306,9 @@ struct App {
         for (const auto &e : events.value("triggers", Json::array())) { // Readable with adb logcat
           LOG("trigger %s %s %s", e["trigger"].get<std::string>().c_str(),
               e["event"].get<std::string>().c_str(), e["entity"].get<std::string>().c_str());
+          for (const auto &line : e.value("log", Json::array()))
+            LOG("log %s: %s", e["trigger"].get<std::string>().c_str(),
+                line.get<std::string>().c_str());
           for (const auto &error : e.value("errors", Json::array()))
             LOG("trigger %s action failed: %s", e["trigger"].get<std::string>().c_str(),
                 error.get<std::string>().c_str());

@@ -19,6 +19,7 @@ description: Make Rylvo scenes react - attach entities to parents (flags on boat
 - Actions: impulse, velocity, color, tag, meta, remove, spawn, effect (restart now), clip (play now), patch (anything in the scene).
 - `$entity`, `$trigger`, `$n` are replaced in action strings (`"spawn": {"id": "coin_$n", ...}`).
 - `step`/`record` replies list fired triggers with ticks; failed actions appear in `errors`.
+- Variables, conditions (`when`), timers (`every`, `after`), `set`/`if`/`log`: skill rylvo-logic.
 
 ## Wind
 `"weather": {"wind": [x, z]}` plus `"physics": {"wind": 1}` makes bodies drift with the wind (0 = off).

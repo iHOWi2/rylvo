@@ -3,6 +3,7 @@
 #include "mesh.hpp"
 #include "audio.hpp"
 #include "build.hpp"
+#include "expr.hpp"
 #include "query.hpp"
 #include "effects.hpp"
 #include "physics.hpp"
@@ -87,6 +88,7 @@ const std::map<std::string, std::vector<std::string>> &operations() {
         "supersample", "audio", "input", "hud"}},
       {"hud", {"width", "height"}},
       {"files", {}},
+      {"eval", {"expr"}},
       {"listen", {"file", "id", "seconds", "spectrogram", "save"}},
       {"input", {"actions", "frames", "look", "sequence", "hold"}},
       {"raycast", {"origin", "direction", "range", "water", "ignore"}},
@@ -1005,10 +1007,12 @@ struct Session {
         next["controls"]["player"] = to;
       if (next.contains("triggers")) // Literal targets of actions ($entity and the like stay)
         for (auto &[key, trigger] : next["triggers"].items())
-          for (auto &action : trigger["actions"]) {
+          eachAction(trigger["actions"], [&](Json &action) { // Nested if/after lists too
+            if (action.contains("if") || action.contains("after"))
+              return;
             auto it = action.begin();
             if (it == action.end())
-              continue;
+              return;
             auto &v = it.value();
             if (it.key() == "remove" && v == id)
               v = to;
@@ -1017,7 +1021,7 @@ struct Session {
             else if (it.key() == "spawn" && v.is_object() && v.contains("entity") &&
                      v["entity"].is_object() && v["entity"].value("parent", std::string()) == id)
               v["entity"]["parent"] = to; // Spawned children of the renamed entity
-          }
+          });
       if (next.contains("hud") && next["hud"].contains("elements"))
         for (auto &[key, element] : next["hud"]["elements"].items())
           for (auto field : {"text", "label", "value", "visible"})
@@ -1200,6 +1204,10 @@ struct Session {
       return listen(cmd);
     if (op == "input")
       return input(cmd);
+    if (op == "eval") { // An expression as the game logic sees it now
+      auto expr = text(cmd, "expr");
+      return {{"value", evaluate(expr, world)}};
+    }
     if (op == "files") // What a build would ship
       return sceneFiles(world);
     if (op == "hud") { // The HUD as laid out for a frame size: what a player would read
@@ -1655,7 +1663,15 @@ int main(int argc, char **argv) try {
     speakers.update(session.world);
     Renderer(true).play(session.world, [&](World &w, int n) {
       try {
-        Session::advance(session.physics, w, n);
+        auto events = Session::advance(session.physics, w, n);
+        for (const auto &e : events.value("triggers", Json::array())) { // The game's log
+          auto name = e["trigger"].get<std::string>();
+          for (const auto &line : e.value("log", Json::array()))
+            std::fprintf(stderr, "[%s] %s\n", name.c_str(), line.get<std::string>().c_str());
+          for (const auto &error : e.value("errors", Json::array()))
+            std::fprintf(stderr, "[%s] action failed: %s\n", name.c_str(),
+                         error.get<std::string>().c_str());
+        }
       } catch (const Error &) { // Leaving the world stops motion; the viewer stays open
       }
       speakers.update(w);

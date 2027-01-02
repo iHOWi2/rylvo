@@ -1,0 +1,1 @@
+hero.meta.bag.gold >= 2 && !f ? 'yes' : s + str(b)

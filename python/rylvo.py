@@ -18,7 +18,7 @@ import subprocess
 from pathlib import Path
 
 __all__ = ['Engine', 'Env', 'RylvoError', 'find_executable']
-__version__ = '0.20.1'
+__version__ = '0.21.0'
 
 
 class RylvoError(Exception):
