@@ -406,18 +406,21 @@ Hud parseHud(const Json &j, const fs::path &folder, const Hud *cache) {
       if (e.imageKey != probe && probe.find('#') != std::string::npos)
         h.images.erase(probe);
     }
-    if (e.type == "button" && e.width == 0)
-      e.width = e.height ? e.height : 120;
-    if (e.type == "button" && e.height == 0)
-      e.height = e.width;
+    if (e.type == "button" || e.type == "joystick") { // Round: one given side sizes the other
+      float side = e.type == "button" ? 120 : 240;
+      if (e.width == 0 && e.height == 0)
+        e.width = e.height = side;
+      else if (e.width == 0)
+        e.width = e.height;
+      else if (e.height == 0)
+        e.height = e.width;
+    }
     if (!e.icon.empty()) {
       if (e.type != "button")
         bad(path + ".icon", "icons go on buttons; use an image element elsewhere");
       e.iconKey =
           picture(e.icon, int(std::ceil(2 * .62f * std::max(e.width, e.height))), path + ".icon");
     }
-    if (e.type == "joystick" && e.width == 0)
-      e.width = e.height = 240;
     h.elements.push_back(std::move(e));
   }
   std::stable_sort(h.elements.begin(), h.elements.end(),

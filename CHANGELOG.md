@@ -2,7 +2,17 @@
 
 All notable changes to Rylvo are documented here. The project follows [Semantic Versioning](https://semver.org/); the JSONL protocol has its own `protocol` number, reported by the `version` op.
 
-## 0.20.0 · unreleased
+## 0.20.1 · unreleased
+
+Fixes from building and playing a real game with 0.20.0 (REPORT-GAME-CREATION-0.20.0-5facccc); both bugs reproduced first.
+
+### Fixed
+- The Termux command line did not link (`undefined symbol: ANativeWindow_setBuffersGeometry`): window-surface code meant for the Android app was compiled into it. It is now app-only. CI missed it because the NDK drops unused code by default; the Termux build in CI now links like Termux does.
+- A joystick (or button) given only a width or only a height had no height or width, so it could not be touched. One given side now sizes the other.
+- The Android runtime logs failed trigger actions (`trigger NAME action failed: ...`), not only the trigger.
+- README and docs/protocol.md no longer say there is no Android app or no collisions.
+
+## 0.20.0
 
 ### Added
 - Android games: `rylvo build scene.json dist --target android --runtime rylvo-android-runtime.zip` writes a signed APK (debug key, or `--keystore`/`--alias` with `RYLVO_KEYSTORE_PASSWORD`; `--unsigned`). The binary AndroidManifest.xml is written by Rylvo from `game` (id, version, title, orientation); libraries are stored 16 KB aligned.
